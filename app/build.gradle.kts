@@ -24,10 +24,9 @@ android {
         applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
-        // 1.6.0: persistent user data - SAF backup/restore of library + settings,
-        // downloads kept in the same folder, Auto Backup rules.
-        versionCode = 9
-        versionName = "1.6.0"
+        // 1.7.0: new Home and Now Playing layouts, purple accents, dark/light/system theme.
+        versionCode = 10
+        versionName = "1.7.0"
     }
 
     signingConfigs {

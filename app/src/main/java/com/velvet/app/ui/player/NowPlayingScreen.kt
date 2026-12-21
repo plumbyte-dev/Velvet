@@ -174,9 +174,10 @@ fun NowPlayingScreen(
     )
     val lyricsPosition = rememberSmoothPosition(connection, active = showLyrics)
 
-    // Gradient derived from the artwork's dominant colour (no fixed teal stop):
-    // dominant -> half-way to black -> black.
-    val gradientMid = lerp(animatedBackground, Color.Black, 0.5f)
+    // Gradient from the artwork's dominant colour washed toward Velvet purple:
+    // dominant -> purple-tinted mid -> deep purple-black.
+    val gradientMid = lerp(animatedBackground, Color(0xFF3B1D6E), 0.55f)
+    val gradientDeep = Color(0xFF0B0614)
 
     Box(
         modifier = Modifier
@@ -184,7 +185,7 @@ fun NowPlayingScreen(
             .blockTouchesBehind()
             .background(
                 Brush.verticalGradient(
-                    listOf(animatedBackground, gradientMid, Color.Black)
+                    listOf(animatedBackground, gradientMid, gradientDeep)
                 )
             )
     ) {
@@ -309,7 +310,7 @@ private fun PlayerTopBar(
             Text(
                 text = "NOW PLAYING",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.6f),
+                color = Color(0xFFC4B5FD),
             )
             Text(
                 text = title.ifBlank { "Nothing playing" },
@@ -412,9 +413,9 @@ private fun ArtworkCard(
         Box(
             modifier = Modifier
                 .size(side)
-                .shadow(24.dp, RoundedCornerShape(16.dp))
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .shadow(24.dp, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xFF1A1230)),
         ) {
             if (!artworkUrl.isNullOrBlank()) {
                 AsyncImage(
@@ -449,9 +450,9 @@ private fun LyricsPill(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.92f))
+            .background(Color(0xFF7C3AED))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .semantics {
                 contentDescription = if (showingLyrics) "Show artwork" else "Show lyrics"
             },
@@ -461,13 +462,13 @@ private fun LyricsPill(
         Icon(
             imageVector = LyricsIcon,
             contentDescription = null,
-            tint = Color.Black,
+            tint = Color.White,
             modifier = Modifier.size(16.dp),
         )
         Text(
             text = if (showingLyrics) "Song" else "Lyrics",
             style = MaterialTheme.typography.labelLarge,
-            color = Color.Black,
+            color = Color.White,
         )
     }
 }
@@ -508,86 +509,81 @@ private fun PlayerControlsColumn(
     val artistClickable = artistItem != null && onOpenArtist != null
 
     Column(modifier = modifier) {
-        // Secondary actions, Deezer-style: plain icons in one row.
-        if (onToggleLike != null || onAddToPlaylist != null || onToggleDownload != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (onToggleLike != null) {
-                    LikeButton(
-                        isLiked = isLiked,
-                        onToggleLike = onToggleLike,
-                        iconSize = 24.dp,
-                        buttonSize = 44.dp,
-                        modifier = Modifier.semantics {
-                            stateDescription = if (isLiked) "Liked" else "Not liked"
+        // Left-aligned title + artist, with the secondary actions inline on the right.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = connection.currentTitle.ifBlank { "Nothing playing" },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (connection.currentArtist.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = connection.currentArtist,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (artistClickable) {
+                            Color(0xFFC4B5FD)
+                        } else {
+                            Color.White.copy(alpha = 0.7f)
                         },
-                    )
-                }
-                if (onAddToPlaylist != null) {
-                    PressableIconButton(
-                        icon = Icons.Filled.Add,
-                        contentDescription = "Add to playlist",
-                        tint = Color.White,
-                        onClick = onAddToPlaylist,
-                        iconSize = 24.dp,
-                        buttonSize = 44.dp,
-                    )
-                }
-                if (onToggleDownload != null) {
-                    DownloadActionButton(
-                        isDownloaded = isDownloaded,
-                        isDownloading = isDownloading,
-                        onClick = onToggleDownload,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.then(
+                            if (artistClickable) {
+                                Modifier.clickable { onOpenArtist(artistItem) }
+                                    .semantics { contentDescription = "${connection.currentArtist}, artist page" }
+                            } else {
+                                Modifier
+                            }
+                        ),
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
-        }
-
-        Spacer(Modifier.height(8.dp))
-        VelvetSeekBar(connection = connection, onSeek = { connection.seekTo(it) })
-
-
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text = connection.currentTitle.ifBlank { "Nothing playing" },
-            style = MaterialTheme.typography.headlineSmall,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (connection.currentArtist.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = connection.currentArtist,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (artistClickable) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    Color.White.copy(alpha = 0.7f)
-                },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().then(
-                    if (artistClickable) {
-                        Modifier.clickable { onOpenArtist(artistItem) }
-                            .semantics { contentDescription = "${connection.currentArtist}, artist page" }
-                    } else {
-                        Modifier
+            if (onToggleLike != null || onAddToPlaylist != null || onToggleDownload != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleLike != null) {
+                        LikeButton(
+                            isLiked = isLiked,
+                            onToggleLike = onToggleLike,
+                            iconSize = 24.dp,
+                            buttonSize = 42.dp,
+                            modifier = Modifier.semantics {
+                                stateDescription = if (isLiked) "Liked" else "Not liked"
+                            },
+                        )
                     }
-                ),
-            )
+                    if (onAddToPlaylist != null) {
+                        PressableIconButton(
+                            icon = Icons.Filled.Add,
+                            contentDescription = "Add to playlist",
+                            tint = Color.White,
+                            onClick = onAddToPlaylist,
+                            iconSize = 24.dp,
+                            buttonSize = 42.dp,
+                        )
+                    }
+                    if (onToggleDownload != null) {
+                        DownloadActionButton(
+                            isDownloaded = isDownloaded,
+                            isDownloading = isDownloading,
+                            onClick = onToggleDownload,
+                        )
+                    }
+                }
+            }
         }
 
-        Spacer(Modifier.height(18.dp))
-        ControlsRow(connection = connection)
         Spacer(Modifier.height(10.dp))
+        VelvetSeekBar(connection = connection, onSeek = { connection.seekTo(it) })
+        Spacer(Modifier.height(14.dp))
+        ControlsRow(connection = connection)
+        Spacer(Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -598,13 +594,9 @@ private fun PlayerControlsColumn(
                     "${connection.currentIndex + 1} / ${connection.queueItems.size}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.width(64.dp),
+                modifier = Modifier.weight(1f),
             )
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                LyricsPill(showingLyrics = showLyrics, onClick = onToggleLyrics)
-            }
-            // Empty mirror of the queue counter so the pill stays centred.
-            Spacer(Modifier.width(64.dp))
+            LyricsPill(showingLyrics = showLyrics, onClick = onToggleLyrics)
         }
 
         val errorText = connection.playbackError
@@ -737,9 +729,14 @@ private fun ControlsRow(connection: PlayerConnection) {
         )
         Box(
             modifier = Modifier
-                .size(64.dp)
+                .size(68.dp)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFFA855F7), Color(0xFF6D28D9))
+                    )
+                )
                 .clickable(interactionSource = interaction, indication = LocalIndication.current) {
                     connection.togglePlay()
                 },
@@ -749,7 +746,7 @@ private fun ControlsRow(connection: PlayerConnection) {
                 imageVector = if (connection.isPlaying) PauseIcon else Icons.Filled.PlayArrow,
                 contentDescription = if (connection.isPlaying) "Pause" else "Play",
                 tint = Color.White,
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(42.dp),
             )
         }
         PressableIconButton(

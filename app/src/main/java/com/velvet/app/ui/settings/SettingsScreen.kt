@@ -46,6 +46,7 @@ import com.velvet.app.ui.components.ConfirmDialog
 import com.velvet.app.ui.components.screenInsets
 import com.velvet.core.AudioQuality
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,8 +57,7 @@ import java.util.Locale
  * title + subtitle, segmented option rows, real toggles, and icon-only actions.
  *
  * Every row is actionable or clearly informational - no fake toggles. Sections
- * the app cannot back (appearance, notifications, downloads, language) are not
- * shown; the fixed dark theme is a design decision, not a setting.
+ * the app cannot back (notifications, downloads, language) are not shown.
  */
 @OptIn(coil.annotation.ExperimentalCoilApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -68,6 +68,8 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var themeMode by remember { mutableStateOf(com.velvet.app.ui.theme.ThemeMode.SYSTEM) }
+    var showThemeSheet by remember { mutableStateOf(false) }
     var quality by remember { mutableStateOf(AudioQuality.AUTO) }
     var cacheBytes by remember { mutableLongStateOf(-1L) }
     var keepPlaying by remember { mutableStateOf(false) }
@@ -88,6 +90,9 @@ fun SettingsScreen(
     var showClearHistory by remember { mutableStateOf(false) }
     var showDeleteMirror by remember { mutableStateOf(false) }
     var showQualitySheet by remember { mutableStateOf(false) }
+    val themeSheetState = androidx.compose.material3.rememberModalBottomSheetState(
+        skipPartiallyExpanded = true
+    )
     val qualitySheetState = androidx.compose.material3.rememberModalBottomSheetState(
         skipPartiallyExpanded = true
     )
@@ -153,6 +158,7 @@ fun SettingsScreen(
     }
 
     LaunchedEffect(Unit) {
+        themeMode = container.themeMode.first()
         quality = container.audioQuality()
         cacheBytes = loadCacheSize()
         keepPlaying = container.keepPlayingAfterClose()
@@ -182,6 +188,14 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
+
+        // ---- Appearance
+        SectionLabel("Appearance")
+        NavRow(
+            title = "Theme",
+            subtitle = themeModeLabel(themeMode),
+            onClick = { showThemeSheet = true },
+        )
 
         // ---- Playback
         SectionLabel("Playback")
@@ -276,6 +290,37 @@ fun SettingsScreen(
         InfoRow("by neferine")
 
         Spacer(Modifier.height(96.dp))
+        }
+    }
+
+    if (showThemeSheet) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showThemeSheet = false },
+            sheetState = themeSheetState,
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)
+            ) {
+                Text("Theme", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(8.dp))
+                listOf(
+                    com.velvet.app.ui.theme.ThemeMode.SYSTEM to "Follows your phone's dark mode",
+                    com.velvet.app.ui.theme.ThemeMode.LIGHT to "Bright background with dark text",
+                    com.velvet.app.ui.theme.ThemeMode.DARK to "Dark purple-black background",
+                ).forEach { (option, description) ->
+                    OptionRow(
+                        title = themeModeOptionLabel(option),
+                        subtitle = description,
+                        selected = themeMode == option,
+                        onClick = {
+                            themeMode = option
+                            showThemeSheet = false
+                            scope.launch { container.setThemeMode(option) }
+                        },
+                    )
+                }
+            }
         }
     }
 
@@ -646,6 +691,18 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes B"
     bytes < 1024 * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+private fun themeModeOptionLabel(mode: com.velvet.app.ui.theme.ThemeMode): String = when (mode) {
+    com.velvet.app.ui.theme.ThemeMode.SYSTEM -> "System default"
+    com.velvet.app.ui.theme.ThemeMode.LIGHT -> "Light"
+    com.velvet.app.ui.theme.ThemeMode.DARK -> "Dark"
+}
+
+private fun themeModeLabel(mode: com.velvet.app.ui.theme.ThemeMode): String = when (mode) {
+    com.velvet.app.ui.theme.ThemeMode.SYSTEM -> "System default - follows your phone"
+    com.velvet.app.ui.theme.ThemeMode.LIGHT -> "Light"
+    com.velvet.app.ui.theme.ThemeMode.DARK -> "Dark"
 }
 
 private fun qualityLabel(quality: AudioQuality): String = when (quality) {

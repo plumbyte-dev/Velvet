@@ -21,6 +21,7 @@ import com.velvet.app.data.persistence.RestoreOutcome
 import com.velvet.app.data.persistence.RoomSnapshotter
 import com.velvet.app.data.persistence.SafUserDataStore
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -180,6 +181,20 @@ class AppContainer(private val appContext: Context) {
 
     suspend fun setCheckUpdatesAtLaunch(value: Boolean) {
         appContext.dataStore.edit { it[checkUpdatesAtLaunchKey] = value }
+    }
+
+    private val themeModeKey = stringPreferencesKey("theme_mode")
+
+    /** Theme choice (Settings > Appearance > Theme): System, Light or Dark. */
+    val themeMode: kotlinx.coroutines.flow.Flow<com.velvet.app.ui.theme.ThemeMode> =
+        appContext.dataStore.data.map { prefs ->
+            runCatching {
+                com.velvet.app.ui.theme.ThemeMode.valueOf(prefs[themeModeKey] ?: "SYSTEM")
+            }.getOrDefault(com.velvet.app.ui.theme.ThemeMode.SYSTEM)
+        }
+
+    suspend fun setThemeMode(mode: com.velvet.app.ui.theme.ThemeMode) {
+        appContext.dataStore.edit { it[themeModeKey] = mode.name }
     }
 
     private val onboardedKey = booleanPreferencesKey("onboarding_done")

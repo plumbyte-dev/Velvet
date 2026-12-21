@@ -16,6 +16,18 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.7.0",
+            title = "A fresh look",
+            items = listOf(
+                "New Home layout: Your mix hero card, round shortcuts, ranked For you list, " +
+                    "resume cards and playlist cards.",
+                "New Now Playing layout: title and actions on one row, left-aligned text, " +
+                    "purple play button and lyrics pill.",
+                "Purple accents across the app, with light and dark surfaces.",
+                "Theme setting in Settings > Appearance: System default, Light or Dark.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.6.0",
             title = "Keep your library",
             items = listOf(
