@@ -201,6 +201,18 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
                         }
                     }
                 }
+                // Two different imported tracks must never collapse into one song: when the
+                // matcher picked the same song twice (e.g. two "Babydoll" tracks by different
+                // artists), rematch the later track with the already used songs blocked.
+                val used = mutableSetOf<String>()
+                for (index in tracks.indices) {
+                    val song = matched[index] ?: continue
+                    if (used.add(song.id)) continue
+                    val retry = runCatching {
+                        container.playlistImporter.match(tracks[index], excludeIds = used.toSet())
+                    }.getOrNull()
+                    if (retry != null && used.add(retry.id)) matched[index] = retry
+                }
                 val songs = matched.filterNotNull()
                 if (songs.isEmpty()) {
                     importPhase = ImportPhase.Failed(

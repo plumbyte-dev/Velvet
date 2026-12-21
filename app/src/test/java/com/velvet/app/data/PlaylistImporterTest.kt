@@ -1,8 +1,11 @@
 package com.velvet.app.data
 
+import com.velvet.core.ItemKind
+import com.velvet.core.SongItem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -55,8 +58,9 @@ class PlaylistImporterTest {
         assertEquals("Chill Mix", playlist.name)
         assertEquals(2, playlist.tracks.size)
         assertEquals(ImportedTrack("Don't Start Now", "Dua Lipa"), playlist.tracks[0])
-        // Explicit badge stripped, primary artist kept.
-        assertEquals(ImportedTrack("Rockstar & Friends", "Post Malone"), playlist.tracks[1])
+        // Explicit badge stripped; every credited artist is kept so a track can be matched
+        // and deduplicated by all of its artists, not only the first one.
+        assertEquals(ImportedTrack("Rockstar & Friends", "Post Malone, 21 Savage"), playlist.tracks[1])
     }
 
     @Test
@@ -72,25 +76,58 @@ class PlaylistImporterTest {
         assertEquals("Café", decodeHtmlEntities("Caf&#233;"))
     }
 
+    private fun song(title: String, artist: String, kind: ItemKind = ItemKind.SONG) = SongItem(
+        id = "id",
+        title = title,
+        subtitle = artist,
+        kind = kind,
+    )
+
     @Test
     fun prefersStudioTrackByRightArtistOverSlowedCoverAndWrongArtist() {
-        fun song(title: String, artist: String) = com.velvet.core.SongItem(
-            id = "id",
-            title = title,
-            subtitle = artist,
-            kind = com.velvet.core.ItemKind.SONG,
-        )
-        val target = normalizeTitle("Call Me Maybe")
+        val target = "Call Me Maybe"
         val artist = "Carly Rae Jepsen"
         val official = song("Call Me Maybe", artist)
         val slowed = song("Call Me Maybe (Slowed + Reverb)", artist)
         val cover = song("Call Me Maybe", "Random Cover Singer")
+        val live = song("Call Me Maybe (Live At Capital Summertime Ball)", artist, ItemKind.MUSIC_VIDEO)
         val officialScore = score(official, target, artist)
-        assertTrue(officialScore >= 6)
+        assertTrue(officialScore >= 20)
         assertTrue(officialScore > score(slowed, target, artist))
-        assertTrue(officialScore > score(cover, target, artist))
-        assertTrue(score(slowed, target, artist) < 6)
+        assertTrue(officialScore > score(live, target, artist))
+        // Same title by another artist is never a match.
+        assertEquals(0, score(cover, target, artist))
         // A title that really contains a variant word is not punished for it.
         assertTrue(variantPenalty("Live Forever", normalizeTitle("Live Forever")) == 0)
+    }
+
+    @Test
+    fun matchesSongOrOfficialVideoByCreditedArtist() {
+        val target = "Babydoll"
+        // Right artist on an official video (no audio-only song row exists for this artist).
+        val video = song("Babydoll", "Dominic Fike", ItemKind.MUSIC_VIDEO)
+        val wrongArtistSong = song("Babydoll", "Karaoke All Keys")
+        assertTrue(score(video, target, "Dominic Fike") >= 18)
+        assertEquals(0, score(wrongArtistSong, target, "Dominic Fike"))
+        // Second credited artist matches: Spotify lists "Jamie Miller, Antonio Cipriano".
+        assertTrue(artistMatches("Jamie Miller", "Jamie Miller, Antonio Cipriano"))
+        assertTrue(artistMatches("Jamie Miller & Antonio Cipriano", "Jamie Miller, Antonio Cipriano"))
+        assertFalse(artistMatches("Rhea Marlow", "KAROL G, Judeline, rusowsky"))
+    }
+
+    @Test
+    fun ignoresBracketAsidesWhenComparingTitles() {
+        val target = "Flower In A Hurricane (feat. Tame Impala, SZA, King Gizzard & the Lizard Wizard) " +
+            "[From GTAVI: Original Score]"
+        val candidate = song(
+            "Flower In A Hurricane [From GTAVI: Original Score] (feat. The Lizard Wizard & King Gizzard)",
+            "Justice, Tame Impala, SZA & Grand Theft Auto VI",
+            ItemKind.MUSIC_VIDEO,
+        )
+        assertEquals(EXACT_TITLE_SCORE, titleScore(candidate.title, target))
+        val artist = "Justice, Tame Impala, SZA, Grand Theft Auto VI, King Gizzard & The Lizard Wizard"
+        assertTrue(score(candidate, target, artist) >= 20)
+        // "Go Easy (from GTAVI: The Album)" matches the plain "Go Easy" song.
+        assertEquals(EXACT_TITLE_SCORE, titleScore("Go Easy", "Go Easy (from GTAVI: The Album)"))
     }
 }

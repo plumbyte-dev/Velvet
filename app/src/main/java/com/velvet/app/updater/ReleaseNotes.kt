@@ -16,6 +16,17 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.8.1",
+            title = "Songs play to the end, imports keep every track",
+            items = listOf(
+                "Fixed songs stopping at the buffered grey line part-way through. " +
+                    "Songs now stream and seek to the end.",
+                "Playlist import no longer returns a song with the same title by the wrong artist.",
+                "Playlist import keeps every track, even when two songs share the same title, " +
+                    "and reads all credited artists from Spotify.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.8.0",
             title = "Smoother updates and playlist import",
             items = listOf(

@@ -68,36 +68,75 @@ class PlaylistImporter(private val youTube: YouTube) {
         )
     }
 
-    /** Score a good match needs before the plain search is trusted without a retry. */
-    private val goodEnoughForArtist = 6
-    private val goodEnoughWithoutArtist = 4
-
-    /** Match one imported track to a playable song; null when search has no good result. */
-    suspend fun match(track: ImportedTrack): SongItem? {
+    /**
+     * Match one imported track to a playable song; null when search has no good result.
+     * [excludeIds] are songs already claimed by other tracks of the same import, so two
+     * different tracks never collapse into one entry.
+     */
+    suspend fun match(track: ImportedTrack, excludeIds: Set<String> = emptySet()): SongItem? {
         track.matched?.let { return it }
         val title = track.title.trim()
         val artist = track.artist.trim()
         if (title.isBlank()) return null
-        val firstQuery = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
-        var best = bestMatch(youTube.search(firstQuery), title, artist)
-        val goodEnough = if (artist.isNotBlank()) goodEnoughForArtist else goodEnoughWithoutArtist
-        if (best == null || best.second < goodEnough) {
-            // The plain search drifted (slowed/sped-up uploads, covers, wrong artist):
-            // ask again with explicit official-audio terms and keep the better match.
-            val retryQuery = if (artist.isNotBlank()) "$title $artist official audio"
-            else "$title official audio"
-            val retry = bestMatch(youTube.search(retryQuery), title, artist)
+        val target = MatchTarget(title)
+        val pool = LinkedHashMap<String, SongItem>()
+        fun collect(results: List<SongItem>) {
+            for (item in results) {
+                if (item.isPlayable && item.id !in excludeIds) pool.putIfAbsent(item.id, item)
+            }
+        }
+        val queries = buildList {
+            add(listOf(title, artist).filter { it.isNotBlank() }.joinToString(" "))
+            if (artist.isNotBlank()) {
+                add("$title $artist official audio")
+                add("$title $artist topic")
+            } else {
+                add("$title official audio")
+            }
+        }
+        collect(runCatching { youTube.search(queries[0]) }.getOrDefault(emptyList()))
+        var best = bestMatch(pool.values, target, artist)
+        if (best == null || !isStrong(best.first, target, artist)) {
+            // The plain search drifted (slowed/sped-up uploads, covers, the wrong artist with
+            // the same title): ask again with official-audio terms and keep the better match.
+            for (query in queries.drop(1)) {
+                collect(runCatching { youTube.search(query) }.getOrDefault(emptyList()))
+            }
+            val retry = bestMatch(pool.values, target, artist)
             if (retry != null && (best == null || retry.second > best.second)) best = retry
         }
         return best?.first
     }
 
-    /** Highest-scoring playable result whose title relates to the imported one. */
-    private fun bestMatch(results: List<SongItem>, title: String, artist: String): Pair<SongItem, Int>? {
-        val target = normalizeTitle(title)
-        if (target.isBlank()) return null
-        return results.filter { it.isPlayableSong }
-            .map { it to score(it, target, artist) }
+    /** True when a result is the plain track by the right artist (no retry needed). */
+    private fun isStrong(item: SongItem, target: MatchTarget, artist: String): Boolean =
+        titleScore(item.title, target) >= EXACT_TITLE_SCORE &&
+            variantPenalty(item.title, target.full) == 0 &&
+            (artist.isBlank() || artistMatches(item.artist, artist))
+
+    /** Highest-scoring result: right artist first, plain exact title only as a fallback. */
+    private fun bestMatch(items: Collection<SongItem>, target: MatchTarget, artist: String): Pair<SongItem, Int>? {
+        if (target.full.isBlank()) return null
+        val eligible = items.filter { it.isPlayable && isMatchableKind(it) }
+        if (eligible.isEmpty()) return null
+        if (artist.isNotBlank()) {
+            val rightArtist = eligible.filter { artistMatches(it.artist, artist) }
+                .map { it to scoreCandidate(it, target, artist) }
+                .filter { it.second > 0 }
+            if (rightArtist.isNotEmpty()) return rightArtist.maxByOrNull { it.second }
+            // No result by the right artist. Accept only a plain, exact-title song (never a
+            // slowed/cover video or a random video channel) rather than dropping the track.
+            return eligible
+                .filter { it.classifiedKind == ItemKind.SONG }
+                .filter {
+                    titleScore(it.title, target) >= EXACT_TITLE_SCORE &&
+                        variantPenalty(it.title, target.full) == 0
+                }
+                .map { it to scoreCandidate(it, target, "") }
+                .filter { it.second > 0 }
+                .maxByOrNull { it.second }
+        }
+        return eligible.map { it to scoreCandidate(it, target, "") }
             .filter { it.second > 0 }
             .maxByOrNull { it.second }
     }
@@ -236,8 +275,10 @@ internal fun parseSpotifyEmbed(html: String): ImportedPlaylist {
             val block = row.groupValues[1]
             val trackTitle = spotifyField(block, "TracklistRow_title")
             if (trackTitle.isBlank()) return@mapNotNull null
+            // Keep every credited artist: a second artist can be the only match for the
+            // same title sung by someone else, and two tracks can differ only by artist.
             val artists = spotifyField(block, "TracklistRow_subtitle")
-            ImportedTrack(trackTitle, artists.substringBefore(',').trim())
+            ImportedTrack(trackTitle, artists.trim())
         }
         .toList()
     if (tracks.isEmpty()) throw IllegalStateException("That Spotify playlist has no tracks (is it public?).")
@@ -275,60 +316,129 @@ internal fun normalizeTitle(title: String): String = title.lowercase()
     .replace(Regex("\\s+"), " ")
     .trim()
 
-/** How well a candidate title matches the imported one ("FROST MARK" counts as "Frostmark"). */
-internal fun titleScore(candidate: String, targetTitle: String): Int {
-    if (targetTitle.isBlank()) return 0
-    val title = normalizeTitle(candidate)
-    val compact = title.replace(" ", "")
-    val targetCompact = targetTitle.replace(" ", "")
-    return when {
-        title == targetTitle || compact == targetCompact -> 4
-        title.contains(targetTitle) || targetTitle.contains(title) ||
-            compact.contains(targetCompact) || targetCompact.contains(compact) -> 2
-        else -> 0
-    }
+/** Remove bracketed asides such as "(feat. X)", "[From ...]", "(Live)". */
+internal fun stripBrackets(title: String): String = title
+    .replace(Regex("""[\(\[\{][^\)\]\}]*[\)\]\}]"""), " ")
+    .replace(Regex("\\s+"), " ")
+    .trim()
+
+/** Imported title in both forms: the full normalized title and the bracket-free base title. */
+internal class MatchTarget(title: String) {
+    val full: String = normalizeTitle(title)
+    val base: String = normalizeTitle(stripBrackets(title)).ifBlank { full }
+}
+
+internal const val EXACT_TITLE_SCORE = 10
+private const val ARTIST_BONUS = 8
+private const val VARIANT_PENALTY = 6
+private const val SONG_BONUS = 4
+private const val MUSIC_VIDEO_BONUS = 2
+
+/**
+ * How well a candidate title matches the target: exact on the full or bracket-free title
+ * ("Song" == "Song (Live)", "Flower In A Hurricane (feat. X) [From ...]" == "Flower In A Hurricane"),
+ * lower when the target title is only part of the candidate ("Song (Official Video)").
+ */
+internal fun titleScore(candidate: String, targetTitle: String): Int =
+    titleScore(candidate, MatchTarget(targetTitle))
+
+private fun titleScore(candidate: String, target: MatchTarget): Int {
+    if (target.full.isBlank()) return 0
+    val candidateFull = normalizeTitle(candidate)
+    val candidateBase = normalizeTitle(stripBrackets(candidate)).ifBlank { candidateFull }
+    return maxOf(
+        compareTitles(candidateFull, target.full),
+        compareTitles(candidateBase, target.base),
+        compareTitles(candidateFull, target.base),
+        compareTitles(candidateBase, target.full),
+    )
+}
+
+private fun compareTitles(candidate: String, target: String): Int {
+    if (candidate.isBlank() || target.isBlank()) return 0
+    val compactCandidate = candidate.replace(" ", "")
+    val compactTarget = target.replace(" ", "")
+    if (candidate == target || compactCandidate == compactTarget) return EXACT_TITLE_SCORE
+    val paddedCandidate = " $candidate "
+    val paddedTarget = " $target "
+    if (target.length >= 3 && paddedCandidate.contains(paddedTarget)) return 7
+    if (candidate.length >= 3 && paddedTarget.contains(paddedCandidate)) return 6
+    return 0
 }
 
 /** Words that mark an upload as a rework, not the plain studio track. */
 private val VARIANT_WORDS = listOf(
-    "slowed", "reverb", "sped up", "speed up", "spedup", "slowed down", "nightcore",
-    "8d", "bass boosted", "bassboost", "lofi", "lo fi", "cover", "karaoke",
-    "instrumental", "remix", "mashup", "parody", "ringtone", "chopped", "screwed",
-    "extended", "acoustic", "live", "demo", "tiktok", "fan made", "ai cover",
+    "slowed", "reverb", "slowed reverb", "sped up", "speed up", "spedup", "slowed down",
+    "nightcore", "8d", "8d audio", "bass boosted", "bassboost", "lofi", "lo fi", "cover",
+    "karaoke", "instrumental", "remix", "mashup", "parody", "ringtone", "chopped", "screwed",
+    "extended", "acoustic", "live", "demo", "tiktok", "fan made", "ai cover", "lyrics",
+    "lyric video", "reaction", "teaser", "visualizer", "sped",
 )
-private const val VARIANT_PENALTY = 5
 
 /**
- * Penalty for slowed/sped-up/cover style words in the candidate title that the
+ * Penalty for slowed/sped-up/cover/lyrics style words in the candidate title that the
  * imported title does not have itself (a song really called "Live Forever" is fine).
  */
 internal fun variantPenalty(candidateTitle: String, normalizedTarget: String): Int {
     val title = normalizeTitle(candidateTitle)
     if (title.isBlank()) return 0
+    val target = normalizeTitle(normalizedTarget)
     val count = VARIANT_WORDS.distinct().count { raw ->
         val word = normalizeTitle(raw)
         if (word.isBlank()) return@count false
         val pattern = Regex("(^| )${Regex.escape(word)}( |$)")
-        pattern.containsMatchIn(title) && !pattern.containsMatchIn(normalizedTarget)
+        pattern.containsMatchIn(title) && !pattern.containsMatchIn(target)
     }
     return count * VARIANT_PENALTY
 }
 
-/** Candidate artist contains the imported artist (or the other way round). */
+/** Artist tokens, split on the usual "A, B & C feat. D" separators. */
+private fun artistParts(artist: String): List<String> =
+    artist.lowercase()
+        .split(Regex(""",|&|;|/|\band\b|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b"""))
+        .map { it.replace(Regex("""[^a-z0-9]"""), "") }
+        .filter { it.length >= 3 }
+
+/**
+ * Candidate artist matches the imported one: either string contains the other, or one of
+ * the credited artists matches ("Jamie Miller" matches "Jamie Miller & Antonio Cipriano",
+ * "Justice, Tame Impala, SZA" matches "Justice, Tame Impala, SZA & Grand Theft Auto VI").
+ */
 internal fun artistMatches(candidateArtist: String, artist: String): Boolean {
     val wanted = normalizeTitle(artist).replace(" ", "")
     val got = normalizeTitle(candidateArtist).replace(" ", "")
     if (wanted.isBlank() || got.isBlank()) return false
-    return got.contains(wanted) || wanted.contains(got)
+    if (got.contains(wanted) || wanted.contains(got)) return true
+    val wantedParts = artistParts(artist)
+    val gotParts = artistParts(candidateArtist)
+    return wantedParts.any { w -> gotParts.any { g -> g == w || g.contains(w) || w.contains(g) } }
+}
+
+/** "Song" (official audio track) and official music videos/artist videos are matchable. */
+private fun isMatchableKind(item: SongItem): Boolean = when (item.classifiedKind) {
+    ItemKind.SONG, ItemKind.MUSIC_VIDEO, ItemKind.VIDEO -> true
+    else -> false
 }
 
 /** Prefer the plain studio track by the right artist; punish variants and wrong artists. */
-internal fun score(item: SongItem, targetTitle: String, artist: String): Int {
-    val title = titleScore(item.title, targetTitle)
+internal fun score(item: SongItem, targetTitle: String, artist: String): Int =
+    scoreCandidate(item, MatchTarget(targetTitle), artist)
+
+private fun scoreCandidate(item: SongItem, target: MatchTarget, artist: String): Int {
+    if (!isMatchableKind(item)) return 0
+    val title = titleScore(item.title, target)
     if (title == 0) return 0
     var score = title
-    if (artist.isNotBlank()) score += if (artistMatches(item.artist, artist)) 3 else -4
-    score -= variantPenalty(item.title, targetTitle)
-    if (item.classifiedKind == ItemKind.SONG) score += 1
+    if (artist.isNotBlank()) {
+        // Never return a different artist as a real match; bestMatch has a separate last-resort tier.
+        if (!artistMatches(item.artist, artist)) return 0
+        score += ARTIST_BONUS
+    }
+    score -= variantPenalty(item.title, target.full)
+    score += when (item.classifiedKind) {
+        ItemKind.SONG -> SONG_BONUS
+        ItemKind.MUSIC_VIDEO -> MUSIC_VIDEO_BONUS
+        else -> 0
+    }
     return score
 }

@@ -102,7 +102,9 @@ class YouTube(private val innerTube: InnerTube = InnerTube()) {
 
     /**
      * Resolve playable audio for [videoId].
-     * Cascade (ADR-001): authed → ANDROID_MUSIC, ANDROID, ANDROID_VR; guest → ANDROID, ANDROID_VR.
+     * Cascade: guest → VISIONOS_0_1, VISIONOS, ANDROID, ANDROID_VR; authed adds ANDROID_MUSIC.
+     * VISIONOS_0_1 needs a visitorData token and returns complete, seekable streams (verified
+     * live 2026-12-21); the older personas are kept only as fallbacks.
      * Returns the first result that [PlayerResult.isPlayable]; otherwise the last result
      * (with its status/reason) so the UI can show a clear error. Never throws for playability.
      */
@@ -114,14 +116,19 @@ class YouTube(private val innerTube: InnerTube = InnerTube()) {
         val cascade = when {
             onlyClient != null -> listOf(onlyClient)
             cookie != null -> listOf(
-                YouTubeClient.ANDROID_MUSIC, YouTubeClient.VISIONOS, YouTubeClient.ANDROID, YouTubeClient.ANDROID_VR,
+                YouTubeClient.VISIONOS_0_1, YouTubeClient.VISIONOS, YouTubeClient.ANDROID_MUSIC,
+                YouTubeClient.ANDROID, YouTubeClient.ANDROID_VR,
             )
-            else -> listOf(YouTubeClient.VISIONOS, YouTubeClient.ANDROID, YouTubeClient.ANDROID_VR)
+            else -> listOf(
+                YouTubeClient.VISIONOS_0_1, YouTubeClient.VISIONOS, YouTubeClient.ANDROID, YouTubeClient.ANDROID_VR,
+            )
         }
         var last: PlayerResult? = null
         for (client in cascade) {
+            // The visionOS profiles answer LOGIN_REQUIRED without a visitor token.
+            val visitor = visitorData() ?: visitorData(forceRefresh = true)
             val body = buildJsonObject {
-                put("context", innerTube.context(client, visitorData()))
+                put("context", innerTube.context(client, visitor))
                 put("videoId", JsonPrimitive(videoId))
                 put("playbackContext", buildJsonObject {
                     put("contentPlaybackContext", buildJsonObject {

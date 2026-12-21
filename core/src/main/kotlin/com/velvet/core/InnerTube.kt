@@ -108,7 +108,9 @@ class InnerTube(
         put("client", buildJsonObject {
             put("clientName", JsonPrimitive(client.clientName))
             put("clientVersion", JsonPrimitive(client.clientVersion))
+            client.osName?.let { put("osName", JsonPrimitive(it)) }
             client.osVersion?.let { put("osVersion", JsonPrimitive(it)) }
+            client.platform?.let { put("platform", JsonPrimitive(it)) }
             client.deviceMake?.let { put("deviceMake", JsonPrimitive(it)) }
             client.deviceModel?.let { put("deviceModel", JsonPrimitive(it)) }
             client.androidSdkVersion?.let { put("androidSdkVersion", JsonPrimitive(it)) }

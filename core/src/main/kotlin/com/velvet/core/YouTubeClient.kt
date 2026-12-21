@@ -20,6 +20,8 @@ data class YouTubeClient(
     val deviceMake: String? = null,
     val deviceModel: String? = null,
     val androidSdkVersion: Int? = null,
+    val osName: String? = null,
+    val platform: String? = null,
 ) {
     companion object {
         /** Music web. Search/suggestions/next OK live; player needs PO-token (UNPLAYABLE) — see ADR-001. */
@@ -45,11 +47,28 @@ data class YouTubeClient(
         )
 
         /**
-         * visionOS. Preferred guest player since 2026-12-16: its URLs are ordinary
-         * range-served streams. ANDROID/ANDROID_VR URLs are OTF-segmented (only the first
-         * ~1MB is fetchable over plain HTTP without a GVS PO token), which is what made
-         * playback die/loop at ~47-50s (see docs/TROUBLESHOOTING.md).
+         * visionOS 0.1. Preferred guest player since 2026-12-21 (verified live): with the
+         * visitorData token in the context its URLs are ordinary, complete range-served
+         * streams (206 for every byte range, including seeks past 1 MB). Without visitorData
+         * it answers "Sign in to confirm you're not a bot". The newer 1.02 build and the
+         * ANDROID/IOS personas fail today: 1.02 asks for sign-in, and ANDROID/IOS URLs return
+         * HTTP 403 for every range past the first ~1 MB (OTF segments), which is what made
+         * playback stop at the end of the buffered grey line.
          */
+        val VISIONOS_0_1 = YouTubeClient(
+            clientName = "VISIONOS",
+            clientVersion = "0.1", // verified live 2026-12-21
+            clientId = "101",
+            apiKey = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30", // music.youtube.com key (our API host)
+            userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
+            osVersion = "1.3",
+            deviceMake = "Apple",
+            deviceModel = "RealityDevice14,1",
+            osName = "VISION_OS",
+            platform = "MOBILE",
+        )
+
+        /** Longer-lived visionOS profile kept as the first fallback when 0.1 is rejected. */
         val VISIONOS = YouTubeClient(
             clientName = "VISIONOS",
             clientVersion = "1.02", // yt-dlp constants, verified live 2026-12-16
@@ -59,6 +78,7 @@ data class YouTubeClient(
             osVersion = "26.5.23O471",
             deviceMake = "Apple",
             deviceModel = "RealityDevice17,1",
+            osName = "visionOS",
         )
 
         /** Guest player fallback (M0-verified OK, plain urls). */
