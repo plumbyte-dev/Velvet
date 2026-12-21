@@ -169,8 +169,15 @@ private fun firstBrowseId(el: JsonElement?): String? {
 /** Items parsed under one shelf/section header (browse carousels); [title] is null outside shelves. */
 data class ItemSection(val title: String?, val items: List<SongItem>)
 
-/** A browse page: optional immersive header (artist/album hero) plus its shelf sections. */
-data class BrowsePage(val header: SongItem?, val sections: List<ItemSection>)
+/**
+ * A browse page: optional immersive header (artist/album hero), its shelf sections, and the
+ * header bio ([description], empty when the page has none - artist pages carry one).
+ */
+data class BrowsePage(
+    val header: SongItem?,
+    val sections: List<ItemSection>,
+    val description: String = "",
+)
 
 /**
  * Shared parser for search and browse responses (v2, A1): every musicResponsiveListItemRenderer row,
@@ -419,13 +426,23 @@ fun parseCategories(root: JsonObject): List<CategoryGroup> {
  * Covers immersive (artist), responsive (album: subtitle + secondSubtitle + strapline artist),
  * visual, and plain header renderers.
  */
+/** First header renderer on a browse page (immersive artist header, else responsive/visual/plain). */
+private fun browseHeaderObject(root: JsonObject): JsonObject? {
+    for (key in listOf(
+        "musicImmersiveHeaderRenderer",
+        "musicResponsiveHeaderRenderer",
+        "musicVisualHeaderRenderer",
+        "musicHeaderRenderer",
+    )) {
+        val header = mutableListOf<JsonObject>()
+        collect(root, key, header)
+        header.firstOrNull()?.let { return it }
+    }
+    return null
+}
+
 fun parseBrowseHeader(root: JsonObject): SongItem? {
-    val header = mutableListOf<JsonObject>()
-    collect(root, "musicImmersiveHeaderRenderer", header)
-    if (header.isEmpty()) collect(root, "musicResponsiveHeaderRenderer", header)
-    if (header.isEmpty()) collect(root, "musicVisualHeaderRenderer", header)
-    if (header.isEmpty()) collect(root, "musicHeaderRenderer", header)
-    val h = header.firstOrNull() ?: return null
+    val h = browseHeaderObject(root) ?: return null
     val title = runsText(h["title"]).trim()
     if (title.isBlank()) return null
     val monthly = runsText(h["monthlyListenerCount"])
@@ -441,8 +458,12 @@ fun parseBrowseHeader(root: JsonObject): SongItem? {
     )
 }
 
-/** Parse a browse response into header + sections (artist/album pages). */
-fun parseBrowsePage(root: JsonObject): BrowsePage = BrowsePage(parseBrowseHeader(root), parseSections(root))
+/** Parse a browse response into header + sections + header description (artist/album pages). */
+fun parseBrowsePage(root: JsonObject): BrowsePage = BrowsePage(
+    header = parseBrowseHeader(root),
+    sections = parseSections(root),
+    description = browseHeaderObject(root)?.let { runsText(it["description"]).trim() }.orEmpty(),
+)
 
 /** Parse a search response into catalogue items (songs plus album/artist/playlist rows). */
 fun parseSearch(root: JsonObject): List<SongItem> = parseSections(root).flatMap { it.items }
@@ -474,6 +495,21 @@ fun parsePlayer(root: JsonObject): PlayerResult {
                 loudnessDb = (f["loudnessDb"] as? JsonPrimitive)?.doubleOrNull,
             )
         }
+    // Video-only adaptive tracks (the in-player video view merges one with the audio above).
+    val videos = (streaming?.get("adaptiveFormats") as? JsonArray).orEmpty()
+        .mapNotNull { it as? JsonObject }
+        .filter { it.str("mimeType")?.startsWith("video/") == true }
+        .map { f ->
+            VideoFormat(
+                itag = ((f["itag"] as? JsonPrimitive)?.intOrNull) ?: -1,
+                mimeType = f.str("mimeType").orEmpty(),
+                bitrate = ((f["bitrate"] as? JsonPrimitive)?.intOrNull) ?: 0,
+                url = f.str("url"),
+                contentLength = f.lng("contentLength"),
+                width = f.str("width")?.toIntOrNull() ?: ((f["width"] as? JsonPrimitive)?.intOrNull),
+                height = f.str("height")?.toIntOrNull() ?: ((f["height"] as? JsonPrimitive)?.intOrNull),
+            )
+        }
     return PlayerResult(
         status = playability.str("status"),
         reason = reason,
@@ -483,6 +519,7 @@ fun parsePlayer(root: JsonObject): PlayerResult {
         lengthSeconds = details.lng("lengthSeconds"),
         expiresInSeconds = streaming.lng("expiresInSeconds"),
         audioFormats = formats,
+        videoFormats = videos,
     )
 }
 

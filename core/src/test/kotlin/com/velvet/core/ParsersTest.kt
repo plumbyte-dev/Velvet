@@ -102,15 +102,45 @@ class ParsersTest {
         assertEquals("https://example.com/a.jpg", highResArtworkUrl("https://example.com/a.jpg"))
     }
 
-    @Test fun `format picker prefers opus, honours preferred itag and LOW`() {
+    @Test fun `format picker prefers opus and best bitrate for AUTO and HIGH, LOW saves data`() {
         val formats = parsePlayer(fixture("player-android.json")).audioFormats
         assertEquals(251, pickAudioFormat(formats)?.itag) // webm opus, best AUTO/HIGH
         assertEquals(251, pickAudioFormat(formats, quality = AudioQuality.HIGH)?.itag)
-        assertEquals(140, pickAudioFormat(formats, preferredItag = 140)?.itag) // previously played
-        assertEquals(251, pickAudioFormat(formats, preferredItag = 140, quality = AudioQuality.HIGH)?.itag) // explicit choice wins
         assertEquals(599, pickAudioFormat(formats, quality = AudioQuality.LOW)?.itag) // smallest bitrate (~32k)
         assertEquals(null, pickAudioFormat(emptyList()))
         assertEquals(null, pickAudioFormat(listOf(AudioFormat(251, "audio/webm", 1, url = null))))
+        // AUTO never sticks to a lower stream that an earlier LOW choice left behind.
+        val custom = listOf(
+            AudioFormat(249, "audio/webm; codecs=\"opus\"", 50_000, url = "https://a/249"),
+            AudioFormat(251, "audio/webm; codecs=\"opus\"", 160_000, url = "https://a/251"),
+            AudioFormat(140, "audio/mp4; codecs=\"mp4a.40.2\"", 130_000, url = "https://a/140"),
+        )
+        assertEquals(251, pickAudioFormat(custom, AudioQuality.AUTO)?.itag)
+        assertEquals(249, pickAudioFormat(custom, AudioQuality.LOW)?.itag)
+    }
+
+    @Test fun `player parses video tracks and video picker prefers mp4 up to 720p`() {
+        val formats = listOf(
+            VideoFormat(137, "video/mp4; codecs=\"avc1.640028\"", 4_300_000, url = "https://v/137", height = 1080),
+            VideoFormat(136, "video/mp4; codecs=\"avc1.4D401F\"", 1_100_000, url = "https://v/136", height = 720),
+            VideoFormat(135, "video/mp4; codecs=\"avc1.4D401E\"", 600_000, url = "https://v/135", height = 480),
+            VideoFormat(248, "video/webm; codecs=\"vp9\"", 2_400_000, url = "https://v/248", height = 1080),
+            VideoFormat(299, "video/mp4; codecs=\"avc1\"", 5_000_000, url = null, height = 1080),
+        )
+        val picked = pickVideoFormat(formats)
+        assertNotNull(picked)
+        assertEquals(136, picked.itag)
+        // Only 1080p MP4: still playable (picks a video track instead of failing).
+        assertEquals(137, pickVideoFormat(formats.filter { it.itag == 137 || it.itag == 248 })?.itag)
+        // No MP4 at all: falls back to another codec.
+        assertEquals(248, pickVideoFormat(formats.filter { it.mimeType.startsWith("video/webm") && it.url != null })?.itag)
+        assertEquals(null, pickVideoFormat(emptyList()))
+        assertEquals(null, pickVideoFormat(listOf(VideoFormat(1, "video/mp4", 1, url = null))))
+        // Real player response carries video tracks with plain urls for the in-player video view.
+        val player = parsePlayer(fixture("player-android.json"))
+        assertTrue(player.videoFormats.isNotEmpty())
+        assertTrue(player.hasVideo)
+        assertNotNull(pickVideoFormat(player.videoFormats))
     }
 
     @Test fun `web player unplayable parses reason and no formats`() {

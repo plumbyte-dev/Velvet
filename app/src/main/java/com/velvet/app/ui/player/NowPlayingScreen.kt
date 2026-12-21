@@ -95,6 +95,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.velvet.app.playback.PlayerConnection
+import com.velvet.app.playback.StreamResolver
 import com.velvet.app.ui.components.ArtworkImage
 import com.velvet.app.ui.components.ConfirmDialog
 import com.velvet.app.ui.components.DownloadIcon
@@ -108,11 +109,13 @@ import com.velvet.app.ui.components.PressableIconButton
 import com.velvet.app.ui.components.QueueIcon
 import com.velvet.app.ui.components.SkipNextIcon
 import com.velvet.app.ui.components.SkipPreviousIcon
+import com.velvet.app.ui.components.VideoIcon
 import com.velvet.app.ui.components.blockTouchesBehind
 import com.velvet.app.ui.components.rememberDominantColor
 import com.velvet.app.ui.components.screenInsets
 import com.velvet.core.ItemKind
 import com.velvet.core.SongItem
+import com.velvet.core.YouTube
 import com.velvet.core.highResArtworkUrl
 import com.velvet.core.lyrics.LyricsRepository
 import kotlinx.coroutines.delay
@@ -132,6 +135,8 @@ import kotlin.math.roundToInt
 fun NowPlayingScreen(
     connection: PlayerConnection,
     lyricsRepository: LyricsRepository? = null,
+    youTube: YouTube? = null,
+    streamResolver: StreamResolver? = null,
     onClose: () -> Unit,
     isLiked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
@@ -164,15 +169,54 @@ fun NowPlayingScreen(
     var showLyrics by rememberSaveable { mutableStateOf(false) }
     var lyricsRetry by remember { mutableIntStateOf(0) }
 
+    // In-player video: the video panel plays the song's YouTube video (merged video + audio)
+    // while the audio player is paused; leaving video hands the position back to audio.
+    var showVideo by rememberSaveable { mutableStateOf(false) }
+    val videoControl = remember { VideoControl() }
+    var videoSongId by rememberSaveable { mutableStateOf<String?>(null) }
+    var videoStartMs by rememberSaveable { mutableLongStateOf(0L) }
+    var videoPlayWhenReady by rememberSaveable { mutableStateOf(false) }
+    // Song id whose audio position the video panel must write back when it leaves; cleared
+    // when the user skips so an old position never seeks the next track.
+    var videoRestoreSongId by rememberSaveable { mutableStateOf<String?>(null) }
+
     val currentSong = connection.queueItems.getOrNull(connection.currentIndex)
+    val currentId = currentSong?.id.orEmpty()
+    val videoActive = showVideo && currentId.isNotBlank()
     val lyricsState = rememberLyricsState(
         repository = lyricsRepository,
         song = currentSong,
         durationMs = durationMs,
         retryKey = lyricsRetry,
-        enabled = showLyrics,
+        enabled = showLyrics && !showVideo,
     )
-    val lyricsPosition = rememberSmoothPosition(connection, active = showLyrics)
+    val lyricsPosition = rememberSmoothPosition(connection, active = showLyrics && !showVideo)
+    val artistRef = remember(connection.queueItems, connection.currentIndex) {
+        connection.queueItems.getOrNull(connection.currentIndex)?.artistRefs
+            ?.firstOrNull { !it.browseId.isNullOrBlank() }
+            ?: connection.queueItems.getOrNull(connection.currentIndex)?.artistRefs?.firstOrNull()
+    }
+
+    fun enterVideo() {
+        if (currentId.isBlank()) return
+        showLyrics = false
+        videoSongId = currentId
+        videoRestoreSongId = currentId
+        videoStartMs = connection.positionMs()
+        videoPlayWhenReady = connection.isPlaying
+        if (connection.isPlaying) connection.pausePlayback()
+        showVideo = true
+    }
+
+    // A new song while the video is on: start its video at the top, keep the play intent.
+    LaunchedEffect(currentId, showVideo) {
+        if (showVideo && currentId.isNotBlank() && currentId != videoSongId) {
+            videoSongId = currentId
+            videoRestoreSongId = currentId
+            videoStartMs = 0L
+            videoPlayWhenReady = videoControl.playWhenReady
+        }
+    }
 
     // Gradient from the artwork's dominant colour washed toward Velvet purple:
     // dominant -> purple-tinted mid -> deep purple-black.
@@ -204,10 +248,47 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // QA-02: landscape keeps the disc/panel and controls side by side so
-            // every transport control stays visible without scrolling.
+            // QA-02: landscape keeps the panel and controls side by side so every
+            // transport control stays visible without scrolling. Portrait scrolls:
+            // artwork/video/lyrics first, then the controls, then the artist card.
             BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 val landscape = maxWidth > maxHeight
+                val boxMaxWidth = maxWidth
+                val boxMaxHeight = maxHeight
+                val onSeek: (Long) -> Unit = { ms ->
+                    if (videoActive) videoControl.seekTo(ms) else connection.seekTo(ms)
+                }
+                val onVideoRestore: (String, Long, Boolean) -> Unit = { songId, pos, resume ->
+                    if (videoRestoreSongId == songId && connection.currentSongId == songId) {
+                        connection.seekTo(pos.coerceAtLeast(0L))
+                        if (resume) connection.playPlayback() else connection.pausePlayback()
+                    }
+                }
+                val onVideoEnded: () -> Unit = {
+                    if (connection.currentIndex < connection.queueItems.lastIndex) {
+                        videoRestoreSongId = null
+                        connection.next()
+                    } else {
+                        showVideo = false
+                    }
+                }
+                val onPrevious: () -> Unit = {
+                    if (showVideo) videoRestoreSongId = null
+                    connection.previous()
+                }
+                val onNext: () -> Unit = {
+                    if (showVideo) videoRestoreSongId = null
+                    connection.next()
+                }
+                val onToggleVideo: () -> Unit = { if (showVideo) showVideo = false else enterVideo() }
+                val onToggleLyrics: () -> Unit = {
+                    if (showLyrics) {
+                        showLyrics = false
+                    } else {
+                        showVideo = false
+                        showLyrics = true
+                    }
+                }
                 if (landscape) {
                     Row(
                         modifier = Modifier.fillMaxSize(),
@@ -219,45 +300,87 @@ fun NowPlayingScreen(
                         ) {
                             PlayerPanel(
                                 artworkUrl = artworkUrl,
-                                showLyrics = showLyrics,
+                                showLyrics = showLyrics && !showVideo,
+                                showVideo = videoActive,
+                                videoSongId = currentId,
+                                videoStartMs = if (videoSongId == currentId) videoStartMs else 0L,
+                                videoPlayWhenReady = if (videoSongId == currentId) videoPlayWhenReady else videoControl.playWhenReady,
+                                videoControl = videoControl,
+                                streamResolver = streamResolver,
+                                onVideoRestore = onVideoRestore,
+                                onVideoEnded = onVideoEnded,
+                                onCloseVideo = { showVideo = false },
                                 lyricsState = lyricsState,
                                 lyricsPosition = lyricsPosition,
                                 onSwipeDown = onClose,
-                                onSeek = { connection.seekTo(it) },
+                                onSeek = onSeek,
                                 onRetryLyrics = { lyricsRetry++ },
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        PlayerControlsColumn(
-                            connection = connection,
-                            isLiked = isLiked,
-                            onToggleLike = onToggleLike,
-                            onAddToPlaylist = onAddToPlaylist,
-                            onOpenArtist = onOpenArtist,
-                            isDownloaded = isDownloaded,
-                            isDownloading = isDownloading,
-                            onToggleDownload = onToggleDownload,
-                            showLyrics = showLyrics,
-                            onToggleLyrics = { showLyrics = !showLyrics },
+                        Column(
                             modifier = Modifier.weight(1f).fillMaxHeight()
                                 .verticalScroll(rememberScrollState()),
-                        )
+                        ) {
+                            PlayerControlsColumn(
+                                connection = connection,
+                                isLiked = isLiked,
+                                onToggleLike = onToggleLike,
+                                onAddToPlaylist = onAddToPlaylist,
+                                onOpenArtist = onOpenArtist,
+                                isDownloaded = isDownloaded,
+                                isDownloading = isDownloading,
+                                onToggleDownload = onToggleDownload,
+                                showVideo = showVideo,
+                                onToggleVideo = onToggleVideo,
+                                showLyrics = showLyrics && !showVideo,
+                                onToggleLyrics = onToggleLyrics,
+                                videoActive = videoActive,
+                                videoControl = videoControl,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                                onSeek = onSeek,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            ArtistInfoSection(
+                                youTube = youTube,
+                                artistName = artistRef?.name?.takeIf { it.isNotBlank() } ?: connection.currentArtist,
+                                artistBrowseId = artistRef?.browseId,
+                                fallbackImageUrl = connection.currentArtworkUrl,
+                                onOpenArtist = onOpenArtist,
+                            )
+                        }
                     }
                 } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    ) {
+                        val side = minOf(boxMaxWidth, boxMaxHeight * 0.62f)
                         Box(
-                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
                             PlayerPanel(
                                 artworkUrl = artworkUrl,
-                                showLyrics = showLyrics,
+                                showLyrics = showLyrics && !showVideo,
+                                showVideo = videoActive,
+                                videoSongId = currentId,
+                                videoStartMs = if (videoSongId == currentId) videoStartMs else 0L,
+                                videoPlayWhenReady = if (videoSongId == currentId) videoPlayWhenReady else videoControl.playWhenReady,
+                                videoControl = videoControl,
+                                streamResolver = streamResolver,
+                                onVideoRestore = onVideoRestore,
+                                onVideoEnded = onVideoEnded,
+                                onCloseVideo = { showVideo = false },
                                 lyricsState = lyricsState,
                                 lyricsPosition = lyricsPosition,
                                 onSwipeDown = onClose,
-                                onSeek = { connection.seekTo(it) },
+                                onSeek = onSeek,
                                 onRetryLyrics = { lyricsRetry++ },
+                                modifier = Modifier.size(side),
                             )
                         }
+                        Spacer(Modifier.height(10.dp))
                         PlayerControlsColumn(
                             connection = connection,
                             isLiked = isLiked,
@@ -267,9 +390,24 @@ fun NowPlayingScreen(
                             isDownloaded = isDownloaded,
                             isDownloading = isDownloading,
                             onToggleDownload = onToggleDownload,
-                            showLyrics = showLyrics,
-                            onToggleLyrics = { showLyrics = !showLyrics },
+                            showVideo = showVideo,
+                            onToggleVideo = onToggleVideo,
+                            showLyrics = showLyrics && !showVideo,
+                            onToggleLyrics = onToggleLyrics,
+                            videoActive = videoActive,
+                            videoControl = videoControl,
+                            onPrevious = onPrevious,
+                            onNext = onNext,
+                            onSeek = onSeek,
                             modifier = Modifier.fillMaxWidth(),
+                        )
+                        ArtistInfoSection(
+                            youTube = youTube,
+                            artistName = artistRef?.name?.takeIf { it.isNotBlank() } ?: connection.currentArtist,
+                            artistBrowseId = artistRef?.browseId,
+                            fallbackImageUrl = connection.currentArtworkUrl,
+                            onOpenArtist = onOpenArtist,
+                            modifier = Modifier.padding(bottom = 24.dp),
                         )
                     }
                 }
@@ -332,38 +470,67 @@ private fun PlayerTopBar(
     }
 }
 
+/** What the big panel above the controls shows right now. */
+private enum class PlayerPanelMode { ARTWORK, LYRICS, VIDEO }
+
 /**
- * The big area above the controls: artwork card, or the lyrics panel once the
- * Lyrics pill is tapped. Crossfades between the two.
+ * The big area above the controls: artwork card, the lyrics panel once the Lyrics pill
+ * is tapped, or the song's video once the Video pill is tapped. Crossfades between them.
  */
 @Composable
 private fun PlayerPanel(
     artworkUrl: String?,
     showLyrics: Boolean,
+    showVideo: Boolean,
+    videoSongId: String,
+    videoStartMs: Long,
+    videoPlayWhenReady: Boolean,
+    videoControl: VideoControl,
+    streamResolver: StreamResolver?,
+    onVideoRestore: (String, Long, Boolean) -> Unit,
+    onVideoEnded: () -> Unit,
+    onCloseVideo: () -> Unit,
     lyricsState: LyricsUiState,
     lyricsPosition: Long,
     onSwipeDown: (() -> Unit)?,
     onSeek: (Long) -> Unit,
     onRetryLyrics: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val mode = when {
+        showVideo -> PlayerPanelMode.VIDEO
+        showLyrics -> PlayerPanelMode.LYRICS
+        else -> PlayerPanelMode.ARTWORK
+    }
     AnimatedContent(
-        targetState = showLyrics,
+        targetState = mode,
+        modifier = modifier,
         transitionSpec = {
             (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.97f))
                 .togetherWith(fadeOut(tween(160)) + scaleOut(tween(160), targetScale = 1.02f))
         },
         label = "playerPanel",
-    ) { lyrics ->
-        if (lyrics) {
-            LyricsPanel(
+    ) { panelMode ->
+        when (panelMode) {
+            PlayerPanelMode.LYRICS -> LyricsPanel(
                 state = lyricsState,
                 positionMs = lyricsPosition,
                 onSeek = onSeek,
                 onRetry = onRetryLyrics,
                 modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
             )
-        } else {
-            ArtworkCard(
+            PlayerPanelMode.VIDEO -> SongVideoPanel(
+                songId = videoSongId,
+                startPositionMs = videoStartMs,
+                playWhenReady = videoPlayWhenReady,
+                resolver = streamResolver,
+                control = videoControl,
+                onRestoreAudio = onVideoRestore,
+                onEnded = onVideoEnded,
+                onClose = onCloseVideo,
+                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            )
+            PlayerPanelMode.ARTWORK -> ArtworkCard(
                 artworkUrl = artworkUrl,
                 onSwipeDown = onSwipeDown,
             )
@@ -473,9 +640,42 @@ private fun LyricsPill(
     }
 }
 
+/** The Video pill: flips the panel into the song's video player and back. */
+@Composable
+private fun VideoPill(
+    showingVideo: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (showingVideo) Color(0xFF7C3AED) else Color.White.copy(alpha = 0.14f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .semantics {
+                contentDescription = if (showingVideo) "Hide video" else "Watch video"
+            },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = VideoIcon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = "Video",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color.White,
+        )
+    }
+}
+
 /**
  * Everything under the artwork panel: secondary actions, seek, title/artist,
- * transport and the lyrics toggle.
+ * transport and the lyrics/video toggles.
  */
 @Composable
 private fun PlayerControlsColumn(
@@ -490,6 +690,13 @@ private fun PlayerControlsColumn(
     showLyrics: Boolean,
     onToggleLyrics: () -> Unit,
     modifier: Modifier = Modifier,
+    showVideo: Boolean = false,
+    onToggleVideo: () -> Unit = {},
+    videoActive: Boolean = false,
+    videoControl: VideoControl? = null,
+    onPrevious: () -> Unit = { connection.previous() },
+    onNext: () -> Unit = { connection.next() },
+    onSeek: (Long) -> Unit = { connection.seekTo(it) },
 ) {
     val artistItem = remember(connection.queueItems, connection.currentIndex) {
         val ref = connection.queueItems.getOrNull(connection.currentIndex)
@@ -580,16 +787,28 @@ private fun PlayerControlsColumn(
         }
 
         Spacer(Modifier.height(10.dp))
-        VelvetSeekBar(connection = connection, onSeek = { connection.seekTo(it) })
+        VelvetSeekBar(
+            connection = connection,
+            videoActive = videoActive,
+            videoControl = videoControl,
+            onSeek = onSeek,
+        )
         Spacer(Modifier.height(14.dp))
-        ControlsRow(connection = connection)
+        ControlsRow(
+            connection = connection,
+            videoActive = videoActive,
+            videoControl = videoControl,
+            onPrevious = onPrevious,
+            onNext = onNext,
+        )
         Spacer(Modifier.height(12.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            VideoPill(showingVideo = showVideo, onClick = onToggleVideo)
             LyricsPill(showingLyrics = showLyrics, onClick = onToggleLyrics)
         }
 
@@ -699,7 +918,13 @@ private fun DownloadActionButton(
  * (2026-12-17) - playback order is set where playback starts.
  */
 @Composable
-private fun ControlsRow(connection: PlayerConnection) {
+private fun ControlsRow(
+    connection: PlayerConnection,
+    videoActive: Boolean,
+    videoControl: VideoControl?,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -713,11 +938,12 @@ private fun ControlsRow(connection: PlayerConnection) {
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val playing = if (videoActive && videoControl != null) videoControl.isPlaying else connection.isPlaying
         PressableIconButton(
             icon = SkipPreviousIcon,
             contentDescription = "Previous",
             tint = Color.White,
-            onClick = { connection.previous() },
+            onClick = onPrevious,
             iconSize = 30.dp,
             buttonSize = 48.dp,
         )
@@ -732,13 +958,13 @@ private fun ControlsRow(connection: PlayerConnection) {
                     )
                 )
                 .clickable(interactionSource = interaction, indication = LocalIndication.current) {
-                    connection.togglePlay()
+                    if (videoActive && videoControl != null) videoControl.togglePlay() else connection.togglePlay()
                 },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (connection.isPlaying) PauseIcon else Icons.Filled.PlayArrow,
-                contentDescription = if (connection.isPlaying) "Pause" else "Play",
+                imageVector = if (playing) PauseIcon else Icons.Filled.PlayArrow,
+                contentDescription = if (playing) "Pause" else "Play",
                 tint = Color.White,
                 modifier = Modifier.size(42.dp),
             )
@@ -747,7 +973,7 @@ private fun ControlsRow(connection: PlayerConnection) {
             icon = SkipNextIcon,
             contentDescription = "Next",
             tint = Color.White,
-            onClick = { connection.next() },
+            onClick = onNext,
             iconSize = 30.dp,
             buttonSize = 48.dp,
         )
@@ -760,8 +986,17 @@ private fun ControlsRow(connection: PlayerConnection) {
  * shows the target immediately instead of waiting for the next player poll.
  */
 @Composable
-private fun VelvetSeekBar(connection: PlayerConnection, onSeek: (Long) -> Unit) {
-    val playback = rememberSmoothPlayback(connection)
+private fun VelvetSeekBar(
+    connection: PlayerConnection,
+    videoActive: Boolean,
+    videoControl: VideoControl?,
+    onSeek: (Long) -> Unit,
+) {
+    val playback = if (videoActive && videoControl != null) {
+        rememberVideoPlayback(videoControl)
+    } else {
+        rememberSmoothPlayback(connection)
+    }
     val durationMs = playback.durationMs
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     // Optimistic target: keeps the bar at the seek position until the player

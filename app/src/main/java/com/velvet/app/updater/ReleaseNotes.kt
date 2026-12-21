@@ -16,6 +16,20 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.9.0",
+            title = "Watch the video, meet the artist, hear the real studio track",
+            items = listOf(
+                "New Video pill on Now Playing: watch the song's video while it plays. " +
+                    "The play button and seek bar control the video; leaving video continues the music from the same spot.",
+                "New About the artist card: scroll down on Now Playing to see the artist photo, " +
+                    "monthly listeners, bio and a View artist button.",
+                "Playlist import now picks the studio recording instead of live or other versions " +
+                    "(for example Iris by Goo Goo Dolls).",
+                "Audio quality always uses the best stream available; switching from Low back to " +
+                    "Automatic no longer keeps the lower quality.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.8.1",
             title = "Songs play to the end, imports keep every track",
             items = listOf(

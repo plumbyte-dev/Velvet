@@ -44,6 +44,10 @@ class ArtistBrowseTest {
         assertEquals("12.5M monthly audience", header.subtitle)
         // Widest banner entry (1080x450), not the smallest 540x225 thumb.
         assertTrue(header.thumbnailUrl!!.contains("w1080-h450"), header.thumbnailUrl)
+        // The artist bio rides along with the header for the Now Playing artist card.
+        val page = parseBrowsePage(fixture("artist-browse.json"))
+        assertEquals(header.title, page.header?.title)
+        assertTrue(page.description.contains("Richard Paul Astley"), page.description.take(80))
     }
 
     @Test fun `artist page shelves classify top songs albums singles related`() {

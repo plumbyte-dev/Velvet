@@ -1073,6 +1073,8 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
             NowPlayingScreen(
                 connection = connection,
                 lyricsRepository = container.lyrics,
+                youTube = container.youTube,
+                streamResolver = container.streamResolver,
                 onClose = { showPlayer = false },
                 isLiked = connection.currentSongId?.let { it in libraryViewModel.state.likedIds } ?: false,
                 onToggleLike = {
