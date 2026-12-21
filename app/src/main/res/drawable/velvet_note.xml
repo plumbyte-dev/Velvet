@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- White music note, same path as velvet-icon.svg / velvet-splash-simple.html. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M9,3.5 L19,1.5 L19,15 A3.3,2.7 0 1,1 17.3,12.6 L17.3,6 L10.7,7.3 L10.7,18 A3.3,2.7 0 1,1 9,15.6 Z" />
+</vector>

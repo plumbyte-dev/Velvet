@@ -62,7 +62,7 @@ jobs:
           VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p dist
-          cp "$SRC" "dist/Doze-$VERSION.apk"
+          cp "$SRC" "dist/Velvet-$VERSION.apk"
           ls -la dist
 
       - name: Publish GitHub Release
@@ -70,6 +70,6 @@ jobs:
         with:
           tag_name: v${{ env.VERSION }}
           name: Velvet v${{ env.VERSION }}
-          body: "Download `Doze-${{ env.VERSION }}.apk` below and open it on your Android phone to install."
-          files: dist/Doze-${{ env.VERSION }}.apk
+          body: "Download `Velvet-${{ env.VERSION }}.apk` below and open it on your Android phone to install."
+          files: dist/Velvet-${{ env.VERSION }}.apk
           fail_on_unmatched_files: true

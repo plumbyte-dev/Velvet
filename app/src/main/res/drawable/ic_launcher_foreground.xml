@@ -3,18 +3,14 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Doze mark: a tilted capsule ("a dose") split at its seam, within the 66dp safe zone. -->
+    <!-- Velvet mark: the white music note from velvet-icon.svg, inside the safe zone. -->
     <group
-        android:pivotX="54"
-        android:pivotY="54"
-        android:rotation="-25">
-        <!-- upper half: bright teal, rounded top -->
+        android:translateX="18.2"
+        android:translateY="21.8"
+        android:scaleX="2.9"
+        android:scaleY="2.9">
         <path
-            android:fillColor="#2DD4BF"
-            android:pathData="M42,52.5 L42,45 A12,12 0 0 1 66,45 L66,52.5 Z" />
-        <!-- lower half: deep teal, rounded bottom -->
-        <path
-            android:fillColor="#0F766E"
-            android:pathData="M42,55.5 L66,55.5 L66,63 A12,12 0 0 1 42,63 Z" />
+            android:fillColor="#FFFFFF"
+            android:pathData="M9,3.5 L19,1.5 L19,15 A3.3,2.7 0 1,1 17.3,12.6 L17.3,6 L10.7,7.3 L10.7,18 A3.3,2.7 0 1,1 9,15.6 Z" />
     </group>
 </vector>

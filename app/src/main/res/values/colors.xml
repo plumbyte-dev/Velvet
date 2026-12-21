@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Adaptive launcher icon background: the app's near-black teal surface. -->
-    <color name="ic_launcher_background">#070D0C</color>
+    <!-- Launcher icon background is the Velvet gradient: see drawable/ic_launcher_background.xml. -->
+    <!-- Window background behind the loading screen (same dark purple as the splash). -->
+    <color name="splash_background">#0B0314</color>
 </resources>

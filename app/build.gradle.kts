@@ -17,11 +17,11 @@ val signingProps = Properties().apply {
 val hasReleaseSigning = signingProps.getProperty("storeFile") != null
 
 android {
-    namespace = "com.doze.app"
+    namespace = "com.velvet.app"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.doze.app"
+        applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
         // 1.6.0: persistent user data - SAF backup/restore of library + settings,

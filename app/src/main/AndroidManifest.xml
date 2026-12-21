@@ -18,7 +18,7 @@
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:theme="@style/Theme.Doze">
+        android:theme="@style/Theme.Velvet">
         <!-- QA-06: handle rotations/resizes in Compose instead of recreating the
              activity (navigation/scroll state survives); saveable state above
              covers process death. Replace with adaptive layouts (QA-02 player). -->

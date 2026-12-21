@@ -8,5 +8,5 @@
 -->
 <full-backup-content>
     <include domain="database" path="." />
-    <include domain="file" path="doze_prefs.preferences_pb" />
+    <include domain="file" path="velvet_prefs.preferences_pb" />
 </full-backup-content>
