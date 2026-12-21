@@ -1,0 +1,75 @@
+name: Build and publish APK
+
+# Push a tag like v1.6.0 (or run this workflow by hand) to build the app and
+# attach the installable APK to a GitHub Release. Phones download the APK
+# from the Releases page, and the in-app updater reads the same release.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # If the signing secrets exist, build a signed release APK.
+      # If not, fall back to a debug APK so the workflow still gives a file.
+      - name: Prepare signing key
+        id: signing
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            mkdir -p signing
+            echo "$KEYSTORE_BASE64" | base64 -d > signing/upload.jks
+            cat > signing/keystore.properties <<EOF
+          storeFile=../signing/upload.jks
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build APK
+        run: |
+          if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
+            ./gradlew assembleRelease --no-daemon
+            SRC=app/build/outputs/apk/release/app-release.apk
+          else
+            ./gradlew assembleDebug --no-daemon
+            SRC=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          VERSION=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp "$SRC" "dist/Doze-$VERSION.apk"
+          ls -la dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: Velvet v${{ env.VERSION }}
+          body: "Download `Doze-${{ env.VERSION }}.apk` below and open it on your Android phone to install."
+          files: dist/Doze-${{ env.VERSION }}.apk
+          fail_on_unmatched_files: true

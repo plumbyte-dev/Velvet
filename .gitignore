@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+.kotlin/
+.idea/
+build/
+app/build/
+innertube/build/
+local.properties
+signing/
+dist/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Freebuff Desktop project files (not part of the app)
+.freebuff/
+.cloud-attachments/
+
+# Original source archive
+doze-1.6.0.tar.gz

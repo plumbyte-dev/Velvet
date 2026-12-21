@@ -1,0 +1,3 @@
+# Copy to local.properties on this machine (never commit the real one).
+# IMPORTANT: forward slashes only — backslashes break AGP SdkLocator (see docs/TROUBLESHOOTING.md).
+sdk.dir=C:/Users/nim/AppData/Local/Android/Sdk

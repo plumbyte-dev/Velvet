@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Velvet</title>
+<style>
+  :root {
+    --pink: #D4267D;
+    --purple: #7B2FF7;
+    --text: #F7ECFF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0B0314; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif; }
+
+  #splash {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 40px;
+    background:
+      radial-gradient(50% 35% at 50% 40%, rgba(212, 38, 125, .22), transparent 70%),
+      linear-gradient(170deg, #1A0A2B 0%, #0B0314 70%);
+    transition: opacity .6s ease, visibility .6s ease;
+  }
+  #splash.hide { opacity: 0; visibility: hidden; }
+
+  /* single 3D flipping icon */
+  .scene { perspective: 700px; }
+  .card { position: relative; width: 96px; height: 96px; transform-style: preserve-3d;
+    animation: flip 2s ease-in-out infinite; }
+  @keyframes flip { 0% { transform: rotateY(0); } 100% { transform: rotateY(360deg); } }
+  .face { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 24px;
+    background: linear-gradient(135deg, var(--pink), var(--purple));
+    box-shadow: 0 0 40px rgba(212, 38, 125, .45), 0 0 70px rgba(123, 47, 247, .3);
+    backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .face.back { transform: rotateY(180deg); }
+  .face svg { width: 48%; height: 48%; }
+
+  .name { font-size: 22px; font-weight: 300; letter-spacing: .5em; padding-left: .5em; text-transform: uppercase;
+    opacity: 0; animation: fadeUp .7s ease .3s forwards; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  .progress { width: 140px; height: 2px; border-radius: 2px; background: rgba(255, 255, 255, .1); overflow: hidden;
+    margin-top: -14px; opacity: 0; animation: fadeUp .7s ease .5s forwards; }
+  .progress i { display: block; width: 100%; height: 100%; transform-origin: left; transform: scaleX(0);
+    background: linear-gradient(90deg, var(--pink), var(--purple)); }
+
+  /* put your real app UI inside #app */
+  #app { position: fixed; inset: 0; opacity: 0; transition: opacity .6s ease; }
+  #app.show { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+</style>
+</head>
+<body>
+
+<div id="splash" role="status" aria-live="polite" aria-label="Velvet is loading">
+  <div class="scene">
+    <div class="card">
+      <div class="face">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="#fff" d="M9 3.5 19 1.5V15a3.3 2.7 0 1 1-1.7-2.4V6L10.7 7.3V18a3.3 2.7 0 1 1-1.7-2.4Z"/>
+        </svg>
+      </div>
+      <div class="face back">
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <path fill="#fff" d="M9 3.5 19 1.5V15a3.3 2.7 0 1 1-1.7-2.4V6L10.7 7.3V18a3.3 2.7 0 1 1-1.7-2.4Z"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="name">Velvet</div>
+  <div class="progress"><i id="bar"></i></div>
+</div>
+
+<div id="app"></div>
+
+<script>
+  var SPLASH_MS = 3000;   // splash length: 3 seconds
+  var APP_URL = "";       // e.g. "/home" or "index.html". Leave empty to just reveal #app.
+
+  var bar = document.getElementById("bar");
+  var done = false;
+
+  function finish() {
+    if (done) return; done = true;
+    bar.style.transform = "scaleX(1)";
+    var splash = document.getElementById("splash");
+    splash.classList.add("hide");
+    document.getElementById("app").classList.add("show");
+    setTimeout(function () {
+      if (APP_URL) window.location.replace(APP_URL);
+      else splash.style.display = "none";
+    }, 650);
+  }
+
+  window.addEventListener("load", function () {
+    var start = performance.now();
+    function tick(now) {
+      if (done) return;
+      var t = Math.min((now - start) / SPLASH_MS, 1);
+      bar.style.transform = "scaleX(" + (-(Math.cos(Math.PI * t) - 1) / 2) + ")";
+      if (t < 1) requestAnimationFrame(tick); else finish();
+    }
+    requestAnimationFrame(tick);
+    setTimeout(finish, SPLASH_MS + 200);   // safety net (e.g. background tab)
+  });
+</script>
+</body>
+</html>

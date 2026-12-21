@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android Auto Backup (API 26-30) - the zero-effort second recovery channel.
+    With an allow-list everything else is excluded by default: only the library
+    database and preferences are backed up, never downloads or caches. After a
+    reinstall the system may restore these before the app starts; the in-app
+    SAF restore detects an existing database and never overwrites it.
+-->
+<full-backup-content>
+    <include domain="database" path="." />
+    <include domain="file" path="doze_prefs.preferences_pb" />
+</full-backup-content>

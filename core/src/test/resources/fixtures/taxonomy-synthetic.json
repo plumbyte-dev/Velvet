@@ -1,0 +1,78 @@
+{
+  "contents": [
+    {
+      "musicCarouselShelfRenderer": {
+        "header": {
+          "musicCarouselShelfBasicHeaderRenderer": {
+            "title": { "runs": [{ "text": "Synthetic shelf" }] }
+          }
+        },
+        "contents": [
+          {
+            "musicResponsiveListItemRenderer": {
+              "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Synthetic Album" }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                  { "text": "Album" },
+                  { "text": " \u2022 " },
+                  { "text": "Synthetic Artist", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsyntheticArtist1", "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ARTIST" } } } } },
+                  { "text": " \u2022 " },
+                  { "text": "2019" }
+                ] } } }
+              ],
+              "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{ "url": "https://example.invalid/album.jpg" }] } } },
+              "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_syntheticAlbum", "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" } } } }
+            }
+          },
+          {
+            "musicResponsiveListItemRenderer": {
+              "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Synthetic EP" }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                  { "text": "EP" },
+                  { "text": " \u2022 " },
+                  { "text": "Synthetic Artist", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsyntheticArtist1" } } },
+                  { "text": " \u2022 " },
+                  { "text": "2021" }
+                ] } } }
+              ],
+              "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{ "url": "https://example.invalid/ep.jpg" }] } } },
+              "navigationEndpoint": { "browseEndpoint": { "browseId": "MPREb_syntheticEP", "browseEndpointContextSupportedConfigs": { "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" } } } }
+            }
+          },
+          {
+            "musicResponsiveListItemRenderer": {
+              "overlay": { "musicItemThumbnailOverlayRenderer": { "content": { "musicPlayButtonRenderer": { "playNavigationEndpoint": { "watchEndpoint": { "videoId": "syntheticOMV1", "watchEndpointMusicSupportedConfigs": { "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_OMV" } } } } } } } },
+              "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Synthetic Official Video", "navigationEndpoint": { "watchEndpoint": { "videoId": "syntheticOMV1" } } }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                  { "text": "Synthetic Artist", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsyntheticArtist1" } } },
+                  { "text": " \u2022 " },
+                  { "text": "3:21" }
+                ] } } }
+              ],
+              "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{ "url": "https://example.invalid/omv.jpg" }] } } }
+            }
+          },
+          {
+            "musicResponsiveListItemRenderer": {
+              "badges": [
+                { "musicInlineBadgeRenderer": { "icon": { "iconType": "MUSIC_LIVE_BADGE" }, "accessibilityData": { "accessibilityData": { "label": "Live" } } } }
+              ],
+              "overlay": { "musicItemThumbnailOverlayRenderer": { "content": { "musicPlayButtonRenderer": { "playNavigationEndpoint": { "watchEndpoint": { "videoId": "syntheticLIVE", "watchEndpointMusicSupportedConfigs": { "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_UGC" } } } } } } } },
+              "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Synthetic Live Stream", "navigationEndpoint": { "watchEndpoint": { "videoId": "syntheticLIVE" } } }] } } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+                  { "text": "Synthetic Artist", "navigationEndpoint": { "browseEndpoint": { "browseId": "UCsyntheticArtist1" } } },
+                  { "text": " \u2022 " },
+                  { "text": "1.2K watching" }
+                ] } } }
+              ],
+              "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [{ "url": "https://example.invalid/live.jpg" }] } } }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
