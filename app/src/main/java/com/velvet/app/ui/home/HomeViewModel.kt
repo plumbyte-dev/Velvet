@@ -149,13 +149,6 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         load()
-        // Listening history streams in live: a song played now shows up in Jump back in
-        // straight away, without reloading Home.
-        viewModelScope.launch {
-            container.playEventDao.recentEvents(200)
-                .catch { }
-                .collect { events -> state = state.copy(recentEvents = events) }
-        }
         // Local playlists stream in live (created/edited in Library update Home too).
         viewModelScope.launch {
             container.libraryRepository.playlists
@@ -177,10 +170,12 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
     fun load() {
         state = state.copy(loading = true, browseError = null)
         viewModelScope.launch {
+            val events = runCatching { container.playEventDao.recentEvents(200).first() }
+                .getOrDefault(emptyList())
             val knownArtists = runCatching { container.artistDao.all() }
                 .getOrDefault(emptyList())
                 .associate { normalizeArtistKey(it.name) to it.browseId }
-            state = state.copy(knownArtistIds = knownArtists)
+            state = state.copy(recentEvents = events, knownArtistIds = knownArtists)
             try {
                 // Home surfaces show classified Songs only (videos/podcasts/live hidden).
                 val browse = container.youTube.browse().recommendableOn(Surface.HOME)

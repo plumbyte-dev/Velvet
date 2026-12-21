@@ -240,11 +240,7 @@ data class PlaylistPreviewThumb(
 @Dao
 interface PlayEventDao {
     @Insert
-    suspend fun insert(event: PlayEventEntity): Long
-
-    /** Final duration/end time of a play event logged while the song was still playing. */
-    @Query("UPDATE play_events SET durationMs = :durationMs, playedAtMs = :playedAtMs WHERE id = :id")
-    suspend fun updateFinished(id: Long, durationMs: Long, playedAtMs: Long)
+    suspend fun insert(event: PlayEventEntity)
 
     @Query("DELETE FROM play_events")
     suspend fun clearAllHistory()

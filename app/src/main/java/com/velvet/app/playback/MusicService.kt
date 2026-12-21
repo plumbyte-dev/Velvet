@@ -28,10 +28,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,11 +70,6 @@ class MusicService : MediaLibraryService() {
     private var statsIsReplay = false
     private var lastFinishedSongId: String? = null
     private var lastFinishedAtMs: Long = 0
-    // Play event logged while the song is still running (at 30 s listened), so Home and
-    // Library history update straight away instead of only when the song ends.
-    private var statsEventLogged: Boolean = false
-    private var statsEventId: Long = 0L
-    private var historyJob: Job? = null
 
     /** Set in onDestroy: the final session write must outlive the cancelled stats scope. */
     private var destroying = false
@@ -214,7 +207,6 @@ class MusicService : MediaLibraryService() {
         override fun onIsPlayingChanged(playing: Boolean) {
             if (playing) {
                 statsSegmentStartMs = System.currentTimeMillis()
-                scheduleHistoryCheck()
             } else {
                 accumulateSegment()
             }
@@ -267,10 +259,6 @@ class MusicService : MediaLibraryService() {
             (statsSongId != null && statsSongId == lastFinishedSongId &&
                 statsStartedAtMs - lastFinishedAtMs < 30 * 60_000L)
         statsSegmentStartMs = if (player?.isPlaying == true) System.currentTimeMillis() else null
-        statsEventLogged = false
-        statsEventId = 0L
-        historyJob?.cancel()
-        if (statsSegmentStartMs != null) scheduleHistoryCheck()
         updateLikeButton()
     }
 
@@ -278,66 +266,6 @@ class MusicService : MediaLibraryService() {
         val start = statsSegmentStartMs ?: return
         statsAccumulatedMs += System.currentTimeMillis() - start
         statsSegmentStartMs = null
-    }
-
-    /** Listening time of the current song so far, including the running play segment. */
-    private fun currentListenMs(now: Long = System.currentTimeMillis()): Long =
-        statsAccumulatedMs + (statsSegmentStartMs?.let { now - it } ?: 0L)
-
-    /**
-     * Wait until the current song reaches 30 s of listening, then log its play event
-     * immediately so Home's Jump back in and Library history update without waiting for
-     * the song to end. The finish path only fills in the final duration afterwards.
-     */
-    private fun scheduleHistoryCheck() {
-        if (statsEventLogged || statsSongId == null) return
-        if (historyJob?.isActive == true) return
-        historyJob = statsScope.launch {
-            while (true) {
-                val elapsed = withContext(Dispatchers.Main) { currentListenMs() }
-                if (elapsed >= 30_000L) {
-                    withContext(Dispatchers.Main) { logRunningHistory() }
-                    return@launch
-                }
-                delay(minOf(30_000L - elapsed, 1_000L))
-            }
-        }
-    }
-
-    /** Main thread: snapshot the running song and write its play event. */
-    private fun logRunningHistory() {
-        if (statsEventLogged) return
-        val songId = statsSongId ?: return
-        val total = currentListenMs()
-        if (total < 30_000L) return
-        statsEventLogged = true
-        val event = PlayEventEntity(
-            songId = songId,
-            title = statsTitle,
-            subtitle = statsSubtitle,
-            thumbnailUrl = statsThumbnail,
-            playedAtMs = System.currentTimeMillis(),
-            durationMs = total,
-        )
-        val trackDuration = statsTrackDurationMs
-        statsScope.launch {
-            val db = VelvetDatabase.get(applicationContext)
-            val id = runCatching { db.playEventDao().insert(event) }.getOrNull() ?: return@launch
-            if (statsSongId == songId) statsEventId = id
-            runCatching {
-                db.songDao().upsert(
-                    com.velvet.app.data.SongEntity(
-                        songId = songId,
-                        title = event.title,
-                        artistName = event.subtitle,
-                        thumbnailUrl = event.thumbnailUrl,
-                        durationMs = trackDuration.takeIf { it > 0 },
-                        updatedAtMs = System.currentTimeMillis(),
-                    )
-                )
-            }
-            Log.i(TAG, "Logged play event at 30s: $songId (${total}ms)")
-        }
     }
 
     /**
@@ -364,15 +292,10 @@ class MusicService : MediaLibraryService() {
         val trackDuration = statsTrackDurationMs
         val hadError = statsHadError
         val isReplay = statsIsReplay
-        val alreadyLogged = statsEventLogged
-        val runningEventId = statsEventId
         // Reset immediately: a second callback (STATE_ENDED then transition) must not double-log.
         statsSongId = null
         statsAccumulatedMs = 0
         statsSegmentStartMs = null
-        statsEventLogged = false
-        statsEventId = 0L
-        historyJob?.cancel()
         if (total < 5_000L) return
         lastFinishedSongId = songId
         lastFinishedAtMs = endedAt
@@ -400,7 +323,7 @@ class MusicService : MediaLibraryService() {
             source = "QUEUE",
             isReplay = isReplay,
         )
-        val event = if (total >= 30_000L && !alreadyLogged) PlayEventEntity(
+        val event = if (total >= 30_000L) PlayEventEntity(
             songId = songId,
             title = title,
             subtitle = subtitle,
@@ -414,10 +337,6 @@ class MusicService : MediaLibraryService() {
         scope.launch {
             runCatching { db.listeningSessionDao().insert(session) }
                 .onFailure { Log.w(TAG, "Listening session insert failed: ${it.message}") }
-            if (alreadyLogged && runningEventId > 0L) {
-                // The play event was logged at 30 s: finish it with the real duration.
-                runCatching { db.playEventDao().updateFinished(runningEventId, total, endedAt) }
-            }
             if (event != null) {
                 runCatching { db.playEventDao().insert(event) }
                 // A2: catalogue the played song so likes/playlists can reference it (FK target).
