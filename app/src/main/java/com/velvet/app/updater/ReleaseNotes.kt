@@ -16,6 +16,17 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.9.1",
+            title = "Cleaner look, live history, no video tab",
+            items = listOf(
+                "Removed the Video button from Now Playing.",
+                "Listening history now updates on Velvet straight away: a song you play " +
+                    "appears in Jump back in while it is still playing.",
+                "The Home tab is now called Velvet.",
+                "New calmer design: neutral ink surfaces, one violet accent, simpler cards and type.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.9.0",
             title = "Watch the video, meet the artist, hear the real studio track",
             items = listOf(

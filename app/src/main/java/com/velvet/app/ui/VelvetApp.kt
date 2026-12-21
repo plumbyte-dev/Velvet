@@ -190,7 +190,7 @@ private val PlaylistIdSaver = listSaver<Long?, String>(
 
 /**
  * App scaffold with layered, animated transitions (M4 polish):
- * - Persistent header: tab title ("Home"/"Library") left, Settings and Search right;
+ * - Persistent header: tab title ("Velvet"/"Library") left, Settings and Search right;
  *   tapping Search expands it in place.
  * - Tabs crossfade/slide. Settings slides in from the right. Search panel expands from the header.
  * - The full player is an overlay ABOVE the scaffold that slides up when the mini-player is tapped
@@ -586,7 +586,7 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                     Column {
                         AppHeader(
                             title = when (tab) {
-                                Tab.HOME -> "Home"
+                                Tab.HOME -> "Velvet"
                                 Tab.LIBRARY -> "Library"
                             },
                             viewModel = searchViewModel,
@@ -624,12 +624,15 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                     // remains here so Scaffold padding stays correct on tabs.
                     // Always visible (even with expanded search): tapping a tab
                     // exits search via selectTab.
-                    NavigationBar {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                    ) {
                         NavigationBarItem(
                             selected = tab == Tab.HOME && !showSettings,
                             onClick = { selectTab(Tab.HOME) },
-                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Home") },
-                            label = { Text("Home") },
+                            icon = { Icon(Icons.Rounded.Home, contentDescription = "Velvet") },
+                            label = { Text("Velvet") },
                         )
                         NavigationBarItem(
                             selected = tab == Tab.LIBRARY && !showSettings,
@@ -1074,7 +1077,6 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                 connection = connection,
                 lyricsRepository = container.lyrics,
                 youTube = container.youTube,
-                streamResolver = container.streamResolver,
                 onClose = { showPlayer = false },
                 isLiked = connection.currentSongId?.let { it in libraryViewModel.state.likedIds } ?: false,
                 onToggleLike = {
@@ -1169,7 +1171,7 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
 }
 
 /**
- * Persistent app header: big tab title ("Home"/"Library") left, then
+ * Persistent app header: big tab title ("Velvet"/"Library") left, then
  * Settings and Search on the right. Open: search expands horizontally into a
  * borderless pill input in the same row, with Cancel; the title animates out.
  */

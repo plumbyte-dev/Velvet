@@ -1,6 +1,7 @@
 package com.velvet.app.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,11 +98,11 @@ fun HomeScreen(
                 .background(
                     Brush.verticalGradient(
                         listOf(
-                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.12f),
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
                             MaterialTheme.colorScheme.background,
                             MaterialTheme.colorScheme.background,
                         ),
-                        endY = 700f,
+                        endY = 520f,
                     )
                 )
                 .verticalScroll(rememberScrollState())
@@ -110,7 +111,7 @@ fun HomeScreen(
             Spacer(Modifier.height(12.dp))
 
             if (state.loading && state.browseItems.isEmpty() && state.recentEvents.isEmpty()) {
-                LoadingState("Loading home...")
+                LoadingState("Loading Velvet...")
                 return@Column
             }
 
@@ -300,22 +301,22 @@ private const val EXPLORE_ON_HOME = 6
 
 // ---- Building blocks ----------------------------------------------------------
 
-/** Full-width gradient hero card for Your mix, with a round white play button. */
+/** Full-width hero card for Your mix: deep ink gradient, one accent play button. */
 @Composable
 private fun MixHeroCard(mix: MixCollection, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
     Row(
-        modifier = Modifier.fillMaxWidth().height(148.dp)
+        modifier = Modifier.fillMaxWidth().height(140.dp)
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        MaterialTheme.colorScheme.secondary,
-                        MaterialTheme.colorScheme.tertiary,
-                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.primaryContainer,
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
                     )
                 )
             )
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
             .clickable { onClick() }
             .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -324,36 +325,36 @@ private fun MixHeroCard(mix: MixCollection, onClick: () -> Unit) {
             Text(
                 text = "MADE FOR YOU",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.8f),
-                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = mix.title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "${mix.items.size} tracks - ${mix.subtitle}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.85f),
+                text = "${mix.items.size} tracks · ${mix.subtitle}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(12.dp))
         Box(
-            modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.White),
+            modifier = Modifier.size(48.dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Filled.PlayArrow,
                 contentDescription = "Play ${mix.title}",
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(26.dp),
             )
         }
     }
@@ -371,25 +372,25 @@ private data class HomeShortcut(
 @Composable
 private fun ShortcutCircle(shortcut: HomeShortcut) {
     Column(
-        modifier = Modifier.width(78.dp).clip(RoundedCornerShape(12.dp))
+        modifier = Modifier.width(74.dp).clip(RoundedCornerShape(12.dp))
             .clickable { shortcut.onClick() },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.size(68.dp).clip(CircleShape)
+            modifier = Modifier.size(62.dp).clip(CircleShape)
                 .background(
                     if (shortcut.gradient) {
                         Brush.linearGradient(
                             listOf(
-                                MaterialTheme.colorScheme.secondary,
+                                MaterialTheme.colorScheme.primary,
                                 MaterialTheme.colorScheme.tertiary,
                             )
                         )
                     } else {
                         Brush.linearGradient(
                             listOf(
-                                MaterialTheme.colorScheme.surfaceVariant,
-                                MaterialTheme.colorScheme.surfaceVariant,
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
                             )
                         )
                     }
@@ -418,6 +419,7 @@ private fun ShortcutCircle(shortcut: HomeShortcut) {
         Text(
             text = shortcut.label,
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -431,9 +433,11 @@ private fun SongListCard(
     showRanks: Boolean,
     onPlay: (Int) -> Unit,
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Column(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        modifier = Modifier.fillMaxWidth().clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
             .padding(vertical = 4.dp),
     ) {
         items.forEachIndexed { index, item ->
@@ -446,8 +450,8 @@ private fun SongListCard(
                 if (showRanks) {
                     Text(
                         text = (index + 1).toString().padStart(2, '0'),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.secondary,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(30.dp),
                     )
                 }
@@ -473,13 +477,13 @@ private fun SongListCard(
                 Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier.size(32.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f)),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         Icons.Filled.PlayArrow,
                         contentDescription = "Play ${item.title}",
-                        tint = MaterialTheme.colorScheme.secondary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -497,10 +501,12 @@ private fun SongListCard(
 /** Wide resume card: artwork left, title/artist in the middle, play chip right. */
 @Composable
 private fun ResumeCard(item: SongItem, width: Dp = 248.dp, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier.width(width).height(72.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
             .clickable { onClick() }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -549,10 +555,12 @@ private fun PlaylistWideCard(
     width: Dp = 228.dp,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier.width(width).height(76.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), shape)
             .clickable { onClick() }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -628,14 +636,15 @@ private fun PlaylistCollageCell(url: String?, modifier: Modifier = Modifier) {
 private fun MoodChip(label: String, dotColor: Color?, onClick: () -> Unit) {
     Row(
         modifier = Modifier.clip(RoundedCornerShape(50))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(50))
             .clickable { onClick() }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier.size(8.dp).clip(CircleShape)
-                .background(dotColor ?: MaterialTheme.colorScheme.secondary)
+                .background(dotColor ?: MaterialTheme.colorScheme.primary)
         )
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -657,7 +666,7 @@ private fun SectionHeader(
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f),
         )
         if (onTrailingClick != null) {
@@ -665,8 +674,8 @@ private fun SectionHeader(
                 Icon(
                     trailingIcon,
                     contentDescription = trailingDescription,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(26.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
@@ -675,7 +684,7 @@ private fun SectionHeader(
         Spacer(Modifier.height(2.dp))
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

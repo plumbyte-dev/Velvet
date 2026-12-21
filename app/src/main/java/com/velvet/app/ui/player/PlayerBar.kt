@@ -69,7 +69,7 @@ fun PlayerBar(
 
     // Deezer-style: the bar takes its colour from the artwork (darkened for legibility).
     val dominant = rememberDominantColor(connection.currentArtworkUrl)
-    val targetBackground = dominant?.let { lerp(MaterialTheme.colorScheme.surface, it, 0.55f) }
+    val targetBackground = dominant?.let { lerp(MaterialTheme.colorScheme.surface, it, 0.35f) }
         ?: MaterialTheme.colorScheme.surface
     val background by animateColorAsState(
         targetValue = targetBackground,
@@ -81,7 +81,7 @@ fun PlayerBar(
     Surface(
         color = background,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        tonalElevation = 3.dp,
+        tonalElevation = 0.dp,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(

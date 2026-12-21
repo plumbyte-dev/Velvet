@@ -514,16 +514,6 @@ class PlayerConnection {
         }
     }
 
-    /** Pause without the error-retry path (used while the in-player video plays its own audio). */
-    fun pausePlayback() {
-        controller?.pause()
-    }
-
-    /** Resume playback (used when the video view hands the audio back to the player). */
-    fun playPlayback() {
-        controller?.play()
-    }
-
     fun next() {
         consecutiveErrorSkips = 0
         controller?.seekToNextMediaItem()

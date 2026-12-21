@@ -2,24 +2,13 @@ package com.velvet.app.playback
 
 import com.velvet.core.AudioFormat
 import com.velvet.core.AudioQuality
-import com.velvet.core.VideoFormat
 import com.velvet.core.YouTube
 import com.velvet.core.pickAudioFormat
-import com.velvet.core.pickVideoFormat
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /** A resolved, playable audio stream for a songId (+ the persona that served it, for diagnostics). */
 data class ResolvedStream(val format: AudioFormat, val clientName: String? = null)
-
-/** Audio + video tracks for the in-player video view (both are direct, seekable urls). */
-data class ResolvedVideo(
-    val audioUrl: String,
-    val audioItag: Int,
-    val videoUrl: String,
-    val videoItag: Int,
-    val clientName: String? = null,
-)
 
 /**
  * Just-in-time stream resolving (M2/M5):
@@ -38,15 +27,6 @@ class StreamResolver(
         val expiresAtMs: Long,
         val itag: Int,
         val contentLength: Long?,
-        val clientName: String?,
-    )
-
-    private data class CachedVideo(
-        val audioUrl: String,
-        val audioItag: Int,
-        val videoUrl: String,
-        val videoItag: Int,
-        val expiresAtMs: Long,
         val clientName: String?,
     )
 
@@ -74,34 +54,6 @@ class StreamResolver(
         return ResolvedStream(format, player.clientName)
     }
 
-    /**
-     * Resolve the audio + video tracks for the in-player video view, or null when the
-     * song has no playable video track. The audio track is always the best available
-     * stream; the audio URL is also stored for normal playback so leaving video mode
-     * never resolves the song twice.
-     */
-    suspend fun resolveVideo(songId: String): ResolvedVideo? {
-        val now = System.currentTimeMillis()
-        videoCache[songId]?.let { cached ->
-            if (now < cached.expiresAtMs) {
-                return ResolvedVideo(
-                    cached.audioUrl, cached.audioItag, cached.videoUrl, cached.videoItag, cached.clientName,
-                )
-            }
-            videoCache.remove(songId)
-        }
-        val player = youTube.player(songId)
-        if (!player.isPlayable) return null
-        val audio = pickAudioFormat(player.audioFormats, AudioQuality.HIGH) ?: return null
-        val video: VideoFormat = pickVideoFormat(player.videoFormats) ?: return null
-        val audioUrl = audio.url ?: return null
-        val videoUrl = video.url ?: return null
-        val expiresAt = player.absoluteExpiryMs(now) ?: (now + 5 * 60 * 1000L)
-        urlCache[songId] = CachedUrl(audioUrl, expiresAt, audio.itag, audio.contentLength, player.clientName)
-        videoCache[songId] = CachedVideo(audioUrl, audio.itag, videoUrl, video.itag, expiresAt, player.clientName)
-        return ResolvedVideo(audioUrl, audio.itag, videoUrl, video.itag, player.clientName)
-    }
-
     /** Blocking bridge for ExoPlayer's loader thread (DataSource.open is synchronous). */
     fun resolveStreamBlocking(songId: String): ResolvedStream = try {
         runBlocking { resolve(songId) }
@@ -113,18 +65,15 @@ class StreamResolver(
 
     companion object {
         private val urlCache = mutableMapOf<String, CachedUrl>()
-        private val videoCache = mutableMapOf<String, CachedVideo>()
 
         /** Drop one song's cached URL (used by the 403 retry path in ResolvingDataSource). */
         fun evict(songId: String) {
             urlCache.remove(songId)
-            videoCache.remove(songId)
         }
 
         /** Clear all cached stream URLs (Settings: Clear cache). */
         fun clearCaches() {
             urlCache.clear()
-            videoCache.clear()
         }
     }
 }
