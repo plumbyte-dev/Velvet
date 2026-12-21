@@ -52,6 +52,7 @@ jobs:
 
       - name: Build APK
         run: |
+          chmod +x gradlew
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             ./gradlew assembleRelease --no-daemon
             SRC=app/build/outputs/apk/release/app-release.apk
