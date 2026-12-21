@@ -1,5 +1,6 @@
 package com.velvet.app.data
 
+import com.velvet.core.ItemKind
 import com.velvet.core.SongItem
 import com.velvet.core.YouTube
 import com.velvet.core.classifiedKind
@@ -67,18 +68,38 @@ class PlaylistImporter(private val youTube: YouTube) {
         )
     }
 
-    /** Match one imported track to a playable song; null when search has no playable result. */
+    /** Score a good match needs before the plain search is trusted without a retry. */
+    private val goodEnoughForArtist = 6
+    private val goodEnoughWithoutArtist = 4
+
+    /** Match one imported track to a playable song; null when search has no good result. */
     suspend fun match(track: ImportedTrack): SongItem? {
         track.matched?.let { return it }
-        val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
-        if (query.isBlank()) return null
-        val results = youTube.search(query)
-        val songs = results.filter { it.isPlayableSong }
-        if (songs.isEmpty()) return null
-        val target = normalizeTitle(track.title)
-        val best = songs.maxByOrNull { score(it, target, track.artist) } ?: return null
-        // A result with no title relation at all is worse than an unmatched track.
-        return best.takeIf { titleScore(it.title, target) > 0 }
+        val title = track.title.trim()
+        val artist = track.artist.trim()
+        if (title.isBlank()) return null
+        val firstQuery = listOf(title, artist).filter { it.isNotBlank() }.joinToString(" ")
+        var best = bestMatch(youTube.search(firstQuery), title, artist)
+        val goodEnough = if (artist.isNotBlank()) goodEnoughForArtist else goodEnoughWithoutArtist
+        if (best == null || best.second < goodEnough) {
+            // The plain search drifted (slowed/sped-up uploads, covers, wrong artist):
+            // ask again with explicit official-audio terms and keep the better match.
+            val retryQuery = if (artist.isNotBlank()) "$title $artist official audio"
+            else "$title official audio"
+            val retry = bestMatch(youTube.search(retryQuery), title, artist)
+            if (retry != null && (best == null || retry.second > best.second)) best = retry
+        }
+        return best?.first
+    }
+
+    /** Highest-scoring playable result whose title relates to the imported one. */
+    private fun bestMatch(results: List<SongItem>, title: String, artist: String): Pair<SongItem, Int>? {
+        val target = normalizeTitle(title)
+        if (target.isBlank()) return null
+        return results.filter { it.isPlayableSong }
+            .map { it to score(it, target, artist) }
+            .filter { it.second > 0 }
+            .maxByOrNull { it.second }
     }
 
     private suspend fun fetchDeezer(id: String): ImportedPlaylist {
@@ -249,13 +270,14 @@ internal fun decodeHtmlEntities(text: String): String = text
     }
 
 /** Lowercase, punctuation-free title for match scoring. */
-private fun normalizeTitle(title: String): String = title.lowercase()
+internal fun normalizeTitle(title: String): String = title.lowercase()
     .replace(Regex("""[^a-z0-9 ]"""), " ")
     .replace(Regex("\\s+"), " ")
     .trim()
 
 /** How well a candidate title matches the imported one ("FROST MARK" counts as "Frostmark"). */
-private fun titleScore(candidate: String, targetTitle: String): Int {
+internal fun titleScore(candidate: String, targetTitle: String): Int {
+    if (targetTitle.isBlank()) return 0
     val title = normalizeTitle(candidate)
     val compact = title.replace(" ", "")
     val targetCompact = targetTitle.replace(" ", "")
@@ -267,10 +289,46 @@ private fun titleScore(candidate: String, targetTitle: String): Int {
     }
 }
 
-/** Prefer a matching title and artist over the first search hit. */
-private fun score(item: SongItem, targetTitle: String, artist: String): Int {
-    var score = titleScore(item.title, targetTitle)
-    if (artist.isNotBlank() && item.artist.contains(artist, ignoreCase = true)) score += 2
-    if (item.classifiedKind == com.velvet.core.ItemKind.SONG) score += 1
+/** Words that mark an upload as a rework, not the plain studio track. */
+private val VARIANT_WORDS = listOf(
+    "slowed", "reverb", "sped up", "speed up", "spedup", "slowed down", "nightcore",
+    "8d", "bass boosted", "bassboost", "lofi", "lo fi", "cover", "karaoke",
+    "instrumental", "remix", "mashup", "parody", "ringtone", "chopped", "screwed",
+    "extended", "acoustic", "live", "demo", "tiktok", "fan made", "ai cover",
+)
+private const val VARIANT_PENALTY = 5
+
+/**
+ * Penalty for slowed/sped-up/cover style words in the candidate title that the
+ * imported title does not have itself (a song really called "Live Forever" is fine).
+ */
+internal fun variantPenalty(candidateTitle: String, normalizedTarget: String): Int {
+    val title = normalizeTitle(candidateTitle)
+    if (title.isBlank()) return 0
+    val count = VARIANT_WORDS.distinct().count { raw ->
+        val word = normalizeTitle(raw)
+        if (word.isBlank()) return@count false
+        val pattern = Regex("(^| )${Regex.escape(word)}( |$)")
+        pattern.containsMatchIn(title) && !pattern.containsMatchIn(normalizedTarget)
+    }
+    return count * VARIANT_PENALTY
+}
+
+/** Candidate artist contains the imported artist (or the other way round). */
+internal fun artistMatches(candidateArtist: String, artist: String): Boolean {
+    val wanted = normalizeTitle(artist).replace(" ", "")
+    val got = normalizeTitle(candidateArtist).replace(" ", "")
+    if (wanted.isBlank() || got.isBlank()) return false
+    return got.contains(wanted) || wanted.contains(got)
+}
+
+/** Prefer the plain studio track by the right artist; punish variants and wrong artists. */
+internal fun score(item: SongItem, targetTitle: String, artist: String): Int {
+    val title = titleScore(item.title, targetTitle)
+    if (title == 0) return 0
+    var score = title
+    if (artist.isNotBlank()) score += if (artistMatches(item.artist, artist)) 3 else -4
+    score -= variantPenalty(item.title, targetTitle)
+    if (item.classifiedKind == ItemKind.SONG) score += 1
     return score
 }

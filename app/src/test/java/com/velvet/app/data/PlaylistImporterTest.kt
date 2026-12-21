@@ -71,4 +71,26 @@ class PlaylistImporterTest {
         assertEquals("Tom & Jerry's <best>", decodeHtmlEntities("Tom &amp; Jerry&#x27;s &lt;best&gt;"))
         assertEquals("Café", decodeHtmlEntities("Caf&#233;"))
     }
+
+    @Test
+    fun prefersStudioTrackByRightArtistOverSlowedCoverAndWrongArtist() {
+        fun song(title: String, artist: String) = com.velvet.core.SongItem(
+            id = "id",
+            title = title,
+            subtitle = artist,
+            kind = com.velvet.core.ItemKind.SONG,
+        )
+        val target = normalizeTitle("Call Me Maybe")
+        val artist = "Carly Rae Jepsen"
+        val official = song("Call Me Maybe", artist)
+        val slowed = song("Call Me Maybe (Slowed + Reverb)", artist)
+        val cover = song("Call Me Maybe", "Random Cover Singer")
+        val officialScore = score(official, target, artist)
+        assertTrue(officialScore >= 6)
+        assertTrue(officialScore > score(slowed, target, artist))
+        assertTrue(officialScore > score(cover, target, artist))
+        assertTrue(score(slowed, target, artist) < 6)
+        // A title that really contains a variant word is not punished for it.
+        assertTrue(variantPenalty("Live Forever", normalizeTitle("Live Forever")) == 0)
+    }
 }

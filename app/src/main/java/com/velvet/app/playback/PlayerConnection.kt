@@ -94,6 +94,15 @@ class PlayerConnection {
     /** Song id whose radio queue was already fetched (one fetch per song, no hammering). */
     private var radioFetchedFor: String? = null
 
+    /** Optional loader for a station (genre/mood page): autoplay stays inside it. */
+    private var stationLoader: (suspend () -> List<SongItem>)? = null
+
+    /** Cached songs of the current station; cleared when the station changes. */
+    private var stationItems: List<SongItem> = emptyList()
+
+    /** One end-of-queue recovery per stop; re-armed when playback starts again. */
+    private var endRecoveryAttempted = false
+
     /**
      * Optional taste re-ranker for radio additions, set by the UI layer (which owns the
      * container). When absent, YouTube's automix order is used unchanged.
@@ -101,36 +110,73 @@ class PlayerConnection {
     var radioRanker: (suspend (List<SongItem>) -> List<SongItem>)? = null
 
     /**
-     * Radio / autoplay: when the queue nears its end, append the automix queue for the
-     * current song so music never stops. Deduped against everything already queued.
+     * Radio / autoplay: when the queue nears its end, append more songs so music never
+     * stops. A genre/mood station fills first (same genre), then YouTube's automix for
+     * the current song as fallback. Deduped against everything already queued.
      */
-    private fun maybeExtendQueue() {
+    private fun maybeExtendQueue(force: Boolean = false, onAdded: ((Boolean) -> Unit)? = null) {
         val c = controller ?: return
         if (c.mediaItemCount == 0) return
-        if (c.currentMediaItemIndex < c.mediaItemCount - RADIO_PREFETCH_DISTANCE) return
+        if (!force && c.currentMediaItemIndex < c.mediaItemCount - RADIO_PREFETCH_DISTANCE) return
         val currentId = c.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() } ?: return
-        if (radioFetchedFor == currentId) return
+        if (!force && radioFetchedFor == currentId) return
         radioFetchedFor = currentId
         scope.launch {
             try {
-                val radio = youTube.next(currentId)
                 val live = controller ?: return@launch
                 val queued = (0 until live.mediaItemCount)
                     .mapNotNull { live.getMediaItemAt(it).mediaId }
                     .toMutableSet()
-                // Velvet ranks the automix pool by local taste; automix only supplies candidates.
-                val ordered = radioRanker
-                    ?.let { ranker -> runCatching { ranker(radio.items) }.getOrDefault(radio.items) }
-                    ?: radio.items
-                val additions = ordered
-                    .filter { it.isPlayable && queued.add(it.id) }
-                    .take(RADIO_BATCH)
+                var additions: List<SongItem> = emptyList()
+                // Genre/mood station first: the next songs stay in the same genre.
+                val loader = stationLoader
+                if (loader != null) {
+                    if (stationItems.isEmpty()) {
+                        stationItems = runCatching { loader() }.getOrDefault(emptyList())
+                            .filter { it.isPlayable }
+                    }
+                    additions = stationItems.filter { queued.add(it.id) }.take(RADIO_BATCH)
+                }
+                if (additions.isEmpty()) {
+                    val radio = youTube.next(currentId)
+                    // Velvet ranks the automix pool by local taste; automix only supplies candidates.
+                    val ordered = radioRanker
+                        ?.let { ranker -> runCatching { ranker(radio.items) }.getOrDefault(radio.items) }
+                        ?: radio.items
+                    additions = ordered
+                        .filter { it.isPlayable && queued.add(it.id) }
+                        .take(RADIO_BATCH)
+                }
                 if (additions.isNotEmpty()) {
                     android.util.Log.i("PlayerConnection", "Radio: appending ${additions.size} tracks for $currentId")
                     live.addMediaItems(additions.map { it.toMediaItem() })
+                    onAdded?.invoke(true)
+                } else {
+                    radioFetchedFor = null
+                    onAdded?.invoke(false)
                 }
             } catch (e: Exception) {
                 android.util.Log.w("PlayerConnection", "Radio fetch failed: ${e.message}")
+                radioFetchedFor = null // allow a retry on the next transition
+                onAdded?.invoke(false)
+            }
+        }
+    }
+
+    /**
+     * The queue reached its last track. Fetch more songs (same station, else automix)
+     * and keep playing instead of stopping - the old behaviour looked like a pause.
+     */
+    private fun recoverFromQueueEnd() {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0 || endRecoveryAttempted) return
+        endRecoveryAttempted = true
+        val nextIndex = c.mediaItemCount
+        maybeExtendQueue(force = true) { added ->
+            val live = controller
+            if (added && live != null && live.mediaItemCount > nextIndex) {
+                live.seekTo(nextIndex, 0L)
+                live.play()
             }
         }
     }
@@ -138,6 +184,7 @@ class PlayerConnection {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
+            if (playing) endRecoveryAttempted = false
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -147,6 +194,7 @@ class PlayerConnection {
             // the seek target (every ~14s a fresh error+retry cycle).
             if (state == Player.STATE_READY) playbackError = null
             syncFrom(controller)
+            if (state == Player.STATE_ENDED) recoverFromQueueEnd()
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -202,6 +250,23 @@ class PlayerConnection {
                 c.prepare()
                 c.play()
                 return
+            }
+            // Queue ended on a dead track: try to append more songs (station/radio)
+            // and continue there instead of stopping on an error.
+            if (c != null && c.mediaItemCount > 0 && !endRecoveryAttempted) {
+                endRecoveryAttempted = true
+                val nextIndex = c.mediaItemCount
+                maybeExtendQueue(force = true) { added ->
+                    val live = controller
+                    if (added && live != null && live.mediaItemCount > nextIndex) {
+                        errorRetriedForCurrentItem = false
+                        consecutiveErrorSkips = 0
+                        playbackError = null
+                        live.seekTo(nextIndex, 0L)
+                        live.prepare()
+                        live.play()
+                    }
+                }
             }
             // QA-21: short canonical copy that fits the mini-player's 2 lines.
             playbackError = when {
@@ -353,6 +418,7 @@ class PlayerConnection {
         startIndex: Int,
         startShuffled: Boolean = false,
         label: String? = null,
+        station: (suspend () -> List<SongItem>)? = null,
     ) {
         val c = controller ?: return
         android.util.Log.i(
@@ -364,6 +430,11 @@ class PlayerConnection {
         playbackError = null
         errorRetriedForCurrentItem = false
         consecutiveErrorSkips = 0
+        endRecoveryAttempted = false
+        // A new queue starts its own autoplay: forget the old song's radio/station state.
+        radioFetchedFor = null
+        stationLoader = station
+        stationItems = emptyList()
         val playable = items.filter { it.isPlayable }
         val tapped = items.getOrNull(startIndex) ?: return
         val adjustedIndex = playable.indexOfFirst { it.id == tapped.id }
@@ -387,6 +458,10 @@ class PlayerConnection {
         val playable = saved.songs.filter { it.isPlayable }
         if (playable.isEmpty()) return
         queueLabel = saved.label
+        radioFetchedFor = null
+        stationLoader = null
+        stationItems = emptyList()
+        endRecoveryAttempted = false
         val index = saved.index.coerceIn(0, playable.size - 1)
         val position = saved.positionMs.coerceAtLeast(0L)
         c.setMediaItems(playable.map { it.toMediaItem() }, index, position)
@@ -427,6 +502,7 @@ class PlayerConnection {
             // re-runs from scratch (the cached URL is what got rejected).
             playbackError = null
             errorRetriedForCurrentItem = false
+            endRecoveryAttempted = false
             c.currentMediaItem?.localConfiguration?.uri?.toString()
                 ?.let { StreamResolver.evict(it) }
             c.prepare()
@@ -482,6 +558,9 @@ class PlayerConnection {
         )
         playbackError = null
         errorRetriedForCurrentItem = false
+        radioFetchedFor = null
+        stationLoader = null
+        stationItems = emptyList()
         c.stop()
         c.clearMediaItems()
         syncFrom(c)

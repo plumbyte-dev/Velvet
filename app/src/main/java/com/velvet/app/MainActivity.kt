@@ -53,7 +53,6 @@ class MainActivity : ComponentActivity() {
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.DARK -> true
-                ThemeMode.LIGHT -> false
             }
             val view = LocalView.current
             SideEffect {

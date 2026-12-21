@@ -16,6 +16,21 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.8.0",
+            title = "Smoother updates and playlist import",
+            items = listOf(
+                "In-app updater: download size and percent, resumes stopped downloads, " +
+                    "and reuses an APK already downloaded.",
+                "Settings shows when an update check is running.",
+                "Playlist import matches the real studio track and artist instead of " +
+                    "slowed, sped-up or cover versions.",
+                "Autoplay keeps going at the end of a queue and stays in the same genre " +
+                    "when you play from a genre or mood page.",
+                "The queue number on Now Playing is gone.",
+                "The Light theme option is removed from Settings; System default and Dark remain.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.7.0",
             title = "A fresh look",
             items = listOf(

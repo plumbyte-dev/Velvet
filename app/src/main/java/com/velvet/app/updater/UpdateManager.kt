@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -25,50 +26,81 @@ class UpdateManager(private val context: Context) {
 
     fun cachedApk(version: String): File = File(updatesDir(), "Velvet-$version.apk")
 
+    /** The cached APK for [version] when it is already on disk and newer than this app. */
+    fun cachedApkIfNewer(version: String): File? =
+        cachedApk(version).takeIf { it.exists() && isNewerApk(it) }
+
     /**
-     * Stream the release APK into the cache, reporting 0..1 progress. The result is
-     * only handed back when the APK inside is genuinely newer than the installed app
-     * (guards against a wrong/old asset being installed).
+     * Stream the release APK into the cache, reporting downloaded/total bytes.
+     * An APK already in the cache is reused as-is. An interrupted download is
+     * kept as a `.part` file and resumes with an HTTP Range request instead of
+     * starting again from zero. The result is only handed back when the APK
+     * inside is genuinely newer than the installed app.
      */
-    suspend fun download(info: UpdateInfo, onProgress: (Float) -> Unit): File =
+    suspend fun download(info: UpdateInfo, onProgress: (downloaded: Long, total: Long) -> Unit): File =
         withContext(Dispatchers.IO) {
+            cachedApkIfNewer(info.versionName)?.let { cached ->
+                onProgress(cached.length(), cached.length())
+                return@withContext cached
+            }
             val target = cachedApk(info.versionName)
             val partial = File(target.parentFile, target.name + ".part")
-            val connection = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15_000
-                readTimeout = 30_000
-                setRequestProperty("User-Agent", "Velvet/${info.versionName}")
-            }
-            try {
-                val code = connection.responseCode
-                if (code !in 200..299) error("Download failed (HTTP $code)")
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: info.apkSizeBytes
-                connection.inputStream.use { input ->
-                    partial.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var copied = 0L
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            output.write(buffer, 0, read)
-                            copied += read
-                            if (total > 0) onProgress((copied.toFloat() / total).coerceIn(0f, 1f))
+            var attempt = 0
+            while (true) {
+                attempt++
+                val existing = if (partial.exists()) partial.length() else 0L
+                val connection = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 30_000
+                    setRequestProperty("User-Agent", "Velvet/${info.versionName}")
+                    setRequestProperty("Accept-Encoding", "identity")
+                    if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code == 416 && attempt == 1 && existing > 0) {
+                        // The server rejected the resume point: start over once.
+                        partial.delete()
+                        continue
+                    }
+                    if (code !in 200..299) error("Download failed (HTTP $code)")
+                    val resuming = existing > 0 && code == HttpURLConnection.HTTP_PARTIAL
+                    if (!resuming) partial.delete()
+                    val length = connection.contentLengthLong.takeIf { it > 0 } ?: 0L
+                    val total = when {
+                        resuming && length > 0 -> existing + length
+                        length > 0 -> length
+                        else -> info.apkSizeBytes
+                    }
+                    var copied = if (resuming) existing else 0L
+                    if (total > 0) onProgress(copied, total)
+                    connection.inputStream.use { input ->
+                        FileOutputStream(partial, resuming).use { output ->
+                            val buffer = ByteArray(128 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                copied += read
+                                if (total > 0) onProgress(copied, total)
+                            }
                         }
                     }
+                    break
+                } finally {
+                    connection.disconnect()
                 }
-                if (!isNewerApk(partial)) {
-                    partial.delete()
-                    error("The downloaded file is not a newer Velvet build.")
-                }
-                if (target.exists()) target.delete()
-                if (!partial.renameTo(target)) {
-                    partial.copyTo(target, overwrite = true)
-                    partial.delete()
-                }
-                target
-            } finally {
-                connection.disconnect()
             }
+            if (!partial.exists() || !isNewerApk(partial)) {
+                partial.delete()
+                error("The downloaded file is not a newer Velvet build.")
+            }
+            if (target.exists()) target.delete()
+            if (!partial.renameTo(target)) {
+                partial.copyTo(target, overwrite = true)
+                partial.delete()
+            }
+            target
         }
 
     private fun isNewerApk(file: File): Boolean {

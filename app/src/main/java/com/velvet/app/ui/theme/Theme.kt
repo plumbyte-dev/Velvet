@@ -16,14 +16,15 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Theme choice stored in Settings (Appearance > Theme).
- * SYSTEM follows the phone's dark mode setting.
+ * SYSTEM follows the phone's dark mode setting; DARK always uses the dark scheme.
  */
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+enum class ThemeMode { SYSTEM, DARK }
 
 /**
  * Velvet palette: deep purple-tinted surfaces, teal primary, purple accent
  * (secondary/tertiary) for highlights, gradients and buttons.
- * Two fixed schemes: dark (default) and light. No wallpaper dynamic color.
+ * Two fixed schemes: dark (default) and light (used by SYSTEM on a light phone).
+ * No wallpaper dynamic color.
  */
 private val VelvetDarkScheme = darkColorScheme(
     primary = Color(0xFF2DD4BF),

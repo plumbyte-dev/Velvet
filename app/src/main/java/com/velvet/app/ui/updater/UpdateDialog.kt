@@ -31,12 +31,14 @@ import androidx.compose.ui.window.Dialog
 import com.velvet.app.updater.UpdateInfo
 import com.velvet.app.updater.UpdateManager
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * "Update available" modal: release notes, then Not now / Update. Update
- * downloads the APK in place (progress bar) and opens the system installer.
- * If Android has not allowed installs from Velvet yet, it sends the user to that
- * setting instead of failing.
+ * downloads the APK in place (progress bar with size and percent) and opens the
+ * system installer. An APK already downloaded earlier is installed directly, and
+ * an interrupted download resumes where it stopped. If Android has not allowed
+ * installs from Velvet yet, it sends the user to that setting instead of failing.
  */
 @Composable
 fun UpdateDialog(
@@ -45,9 +47,11 @@ fun UpdateDialog(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var progress by remember { mutableStateOf<Float?>(null) }
+    var downloaded by remember { mutableStateOf<Long?>(null) }
+    var total by remember { mutableStateOf(info.apkSizeBytes) }
     var error by remember { mutableStateOf<String?>(null) }
-    val busy = progress != null
+    val busy = downloaded != null
+    val percent = if (total > 0) ((downloaded ?: 0L).toFloat() / total).coerceIn(0f, 1f) else 0f
 
     fun startUpdate() {
         if (!updateManager.canInstallPackages()) {
@@ -56,18 +60,31 @@ fun UpdateDialog(
             return
         }
         error = null
-        progress = 0f
+        // Already downloaded earlier: install right away, no second download.
+        val cached = updateManager.cachedApkIfNewer(info.versionName)
+        if (cached != null) {
+            runCatching { updateManager.install(cached) }
+                .onSuccess { onDismiss() }
+                .onFailure { error = it.message ?: "Couldn't open the installer." }
+            return
+        }
+        downloaded = 0L
+        total = info.apkSizeBytes
         scope.launch {
             runCatching {
-                updateManager.download(info) { p -> progress = p }
+                updateManager.download(info) { got, all ->
+                    downloaded = got
+                    if (all > 0) total = all
+                }
             }.onSuccess { apk ->
-                progress = null
+                downloaded = null
                 runCatching { updateManager.install(apk) }
                     .onFailure { error = it.message ?: "Couldn't open the installer." }
                 onDismiss()
             }.onFailure { e ->
-                progress = null
-                error = e.message ?: "Download failed. Check your connection and retry."
+                downloaded = null
+                error = (e.message ?: "Download failed. Check your connection.") +
+                    " Tap Update to continue from where it stopped."
             }
         }
     }
@@ -82,7 +99,8 @@ fun UpdateDialog(
                 Text("Update available", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Velvet ${info.versionName} is ready to install.",
+                    text = "Velvet ${info.versionName} is ready to install" +
+                        if (info.apkSizeBytes > 0) " (${formatSize(info.apkSizeBytes)})." else ".",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -108,11 +126,22 @@ fun UpdateDialog(
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
-                if (progress != null) {
+                if (downloaded != null) {
                     Spacer(Modifier.height(16.dp))
                     LinearProgressIndicator(
-                        progress = { progress ?: 0f },
+                        progress = { percent },
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (total > 0) {
+                            "Downloading ${formatSize(downloaded ?: 0L)} of ${formatSize(total)} - " +
+                                "${(percent * 100).toInt()}%"
+                        } else {
+                            "Downloading ${formatSize(downloaded ?: 0L)}"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.height(24.dp))
@@ -131,4 +160,10 @@ fun UpdateDialog(
             }
         }
     }
+}
+
+private fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
 }

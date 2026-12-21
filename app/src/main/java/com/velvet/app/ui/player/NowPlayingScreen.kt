@@ -587,15 +587,9 @@ private fun PlayerControlsColumn(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = if (connection.queueItems.isEmpty()) "" else
-                    "${connection.currentIndex + 1} / ${connection.queueItems.size}",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.55f),
-                modifier = Modifier.weight(1f),
-            )
             LyricsPill(showingLyrics = showLyrics, onClick = onToggleLyrics)
         }
 

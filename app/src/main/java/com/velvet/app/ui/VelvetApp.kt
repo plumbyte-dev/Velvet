@@ -335,6 +335,7 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
     // In-app updater: the newest release (if any) waiting in the modal.
     val updateManager = remember { UpdateManager(context) }
     var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var checkingUpdate by remember { mutableStateOf(false) }
 
     fun showFloater(message: String, isError: Boolean = false) {
         floaterIsError = isError
@@ -347,11 +348,17 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
      * and says so when there is nothing newer.
      */
     fun checkForUpdates(manual: Boolean) {
+        if (manual && checkingUpdate) return
         scope.launch {
             if (!manual && !container.checkUpdatesAtLaunch()) return@launch
             if (!manual && !container.shouldCheckForUpdates()) return@launch
-            val info = withContext(Dispatchers.IO) {
-                runCatching { UpdateChecker.check() }.getOrNull()
+            if (manual) checkingUpdate = true
+            val info = try {
+                withContext(Dispatchers.IO) {
+                    runCatching { UpdateChecker.check() }.getOrNull()
+                }
+            } finally {
+                if (manual) checkingUpdate = false
             }
             container.markUpdateChecked()
             val dismissed = container.dismissedUpdateVersion()
@@ -514,11 +521,19 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
         }
     }
 
-    /** Play from a detail page (artist/album/category/playlist) and open the full player over it. */
-    fun playAndOpen(items: List<SongItem>, index: Int, label: String? = null) {
+    /**
+     * Play from a detail page (artist/album/category/playlist) and open the full player over it.
+     * [station] (genre/mood pages) keeps autoplay inside that station when the list ends.
+     */
+    fun playAndOpen(
+        items: List<SongItem>,
+        index: Int,
+        label: String? = null,
+        station: (suspend () -> List<SongItem>)? = null,
+    ) {
         val tapped = items.getOrNull(index)
         if (tapped?.isPlayable == true) {
-            connection.playItems(items, index, label = label)
+            connection.playItems(items, index, label = label, station = station)
             showPlayer = true
         }
     }
@@ -688,6 +703,7 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                             container = container,
                             onBack = { showSettings = false },
                             onCheckForUpdates = { checkForUpdates(manual = true) },
+                            checkingUpdate = checkingUpdate,
                         )
                     }
                 }
@@ -844,7 +860,17 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                             container = container,
                             seed = seed,
                             onBack = { categorySeed = null },
-                            onPlayItems = { items, index -> playAndOpen(items, index, seed.title) },
+                            onPlayItems = { items, index ->
+                                val category = seed
+                                playAndOpen(items, index, seed.title, station = {
+                                    // Keep autoplay inside this genre/mood: more of its songs.
+                                    container.youTube
+                                        .browsePage(category.browseId, category.params)
+                                        .sections
+                                        .flatMap { it.items }
+                                        .filter { it.classifiedKind == ItemKind.SONG && it.isPlayable }
+                                })
+                            },
                             onPlayNext = { song ->
                                 connection.playNext(song)
                                 showMessage("Will play next: ${song.title}")

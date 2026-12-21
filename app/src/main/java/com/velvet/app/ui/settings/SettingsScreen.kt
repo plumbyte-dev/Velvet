@@ -65,6 +65,7 @@ fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onCheckForUpdates: () -> Unit = {},
+    checkingUpdate: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -274,7 +275,8 @@ fun SettingsScreen(
         RowDivider()
         NavRow(
             title = "Check for updates now",
-            subtitle = "Looks for a newer version and offers to install it",
+            subtitle = if (checkingUpdate) "Checking for a newer version..."
+            else "Looks for a newer version and offers to install it",
             onClick = onCheckForUpdates,
         )
         RowDivider()
@@ -287,7 +289,7 @@ fun SettingsScreen(
         // ---- About
         SectionLabel("About")
         InfoRow("Velvet ${BuildConfig.VERSION_NAME}")
-        InfoRow("by neferine")
+        InfoRow("Velvet")
 
         Spacer(Modifier.height(96.dp))
         }
@@ -306,7 +308,6 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 listOf(
                     com.velvet.app.ui.theme.ThemeMode.SYSTEM to "Follows your phone's dark mode",
-                    com.velvet.app.ui.theme.ThemeMode.LIGHT to "Bright background with dark text",
                     com.velvet.app.ui.theme.ThemeMode.DARK to "Dark purple-black background",
                 ).forEach { (option, description) ->
                     OptionRow(
@@ -695,13 +696,11 @@ private fun formatBytes(bytes: Long): String = when {
 
 private fun themeModeOptionLabel(mode: com.velvet.app.ui.theme.ThemeMode): String = when (mode) {
     com.velvet.app.ui.theme.ThemeMode.SYSTEM -> "System default"
-    com.velvet.app.ui.theme.ThemeMode.LIGHT -> "Light"
     com.velvet.app.ui.theme.ThemeMode.DARK -> "Dark"
 }
 
 private fun themeModeLabel(mode: com.velvet.app.ui.theme.ThemeMode): String = when (mode) {
     com.velvet.app.ui.theme.ThemeMode.SYSTEM -> "System default - follows your phone"
-    com.velvet.app.ui.theme.ThemeMode.LIGHT -> "Light"
     com.velvet.app.ui.theme.ThemeMode.DARK -> "Dark"
 }
 

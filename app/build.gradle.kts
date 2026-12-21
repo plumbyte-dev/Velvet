@@ -24,9 +24,9 @@ android {
         applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
-        // 1.7.0: new Home and Now Playing layouts, purple accents, dark/light/system theme.
-        versionCode = 10
-        versionName = "1.7.0"
+        // 1.8.0: faster updater, better playlist import, continuous genre autoplay, fixes.
+        versionCode = 11
+        versionName = "1.8.0"
     }
 
     signingConfigs {
