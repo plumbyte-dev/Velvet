@@ -118,14 +118,6 @@ class AppContainer(private val appContext: Context) {
         )
     }
 
-    /**
-     * Stream URL resolver shared by the playback service and the in-player video view
-     * (the URL caches are shared across instances, see StreamResolver.companion).
-     */
-    val streamResolver: com.velvet.app.playback.StreamResolver by lazy {
-        com.velvet.app.playback.StreamResolver(qualityProvider = { audioQuality() })
-    }
-
     /** A5 downloads: files live in the SAF backup folder so they survive uninstall. */
     val downloader: com.velvet.app.playback.Downloader by lazy {
         com.velvet.app.playback.Downloader(

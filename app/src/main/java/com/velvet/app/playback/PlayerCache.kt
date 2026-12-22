@@ -22,18 +22,21 @@ object PlayerCacheHolder {
     /**
      * Cache directory name. Bumped whenever the streaming pipeline changes in a way that
      * makes older chunks untrustworthy: v2 after the OTF/`sq=0` fix (old chunks could hold
-     * wrong bytes from the segmented-stream retry), which decoded as noise on replay.
+     * wrong bytes from the segmented-stream retry), which decoded as noise on replay;
+     * v3 after the stream resolver started falling back between formats/personas.
      */
-    private const val DIR_NAME = "player_cache_v2"
-    private const val LEGACY_DIR_NAME = "player_cache"
+    private const val DIR_NAME = "player_cache_v3"
+    private val LEGACY_DIR_NAMES = listOf("player_cache", "player_cache_v2")
 
     @Volatile
     private var cache: SimpleCache? = null
 
     fun get(context: Context): SimpleCache = synchronized(this) {
         cache ?: run {
-            // One-time cleanup of the previous cache generation (wrong bytes, see DIR_NAME).
-            runCatching { File(context.cacheDir, LEGACY_DIR_NAME).deleteRecursively() }
+            // One-time cleanup of the previous cache generations (wrong bytes, see DIR_NAME).
+            LEGACY_DIR_NAMES.forEach { name ->
+                runCatching { File(context.cacheDir, name).deleteRecursively() }
+            }
             SimpleCache(
                 File(context.cacheDir, DIR_NAME),
                 LeastRecentlyUsedCacheEvictor(MAX_BYTES),

@@ -160,13 +160,6 @@ val QueueIcon: ImageVector = filledMediaIcon("Queue") {
     close()
 }
 
-/** Video icon: a rounded screen with a play triangle (the Now Playing "Video" pill). */
-val VideoIcon: ImageVector = filledPathIcon(
-    "Video",
-    "M21 3H3c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H3V5h18v14z" +
-        "M10 8l6 4-6 4V8z",
-)
-
 /**
  * Lyrics icon: a speech bubble (stroked) with two lines of words inside.
  * Matches the white "Lyrics" pill it sits in on the artwork corner.

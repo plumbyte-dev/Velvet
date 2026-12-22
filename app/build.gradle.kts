@@ -24,9 +24,9 @@ android {
         applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
-        // 1.9.0: video player in Now Playing, artist info card, exact studio versions, best audio quality.
-        versionCode = 13
-        versionName = "1.9.0"
+        // 1.9.2: back on the 1.9.0 look, no video in Now Playing, Home named Velvet, playback fixed.
+        versionCode = 15
+        versionName = "1.9.2"
     }
 
     signingConfigs {
@@ -65,8 +65,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")
     implementation("androidx.media3:media3-extractor:1.5.1")
-    // In-player video view (PlayerView surface on top of the merged video+audio source).
-    implementation("androidx.media3:media3-ui:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // M3: Compose UI (dark-only theme), Room stats, DataStore recents, Coil artwork
