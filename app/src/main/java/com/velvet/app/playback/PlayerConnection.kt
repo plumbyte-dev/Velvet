@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import com.velvet.core.SongItem
 import com.velvet.core.YouTube
 import com.velvet.core.highResArtworkUrl
+import com.velvet.core.pickRadioAdditions
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,9 +125,18 @@ class PlayerConnection {
         scope.launch {
             try {
                 val live = controller ?: return@launch
-                val queued = (0 until live.mediaItemCount)
-                    .mapNotNull { live.getMediaItemAt(it).mediaId }
-                    .toMutableSet()
+                // Snapshot of everything already in the queue, so autoplay never repeats a song
+                // or adds another singer's copy of one that is already queued.
+                val queuedItems = (0 until live.mediaItemCount).map { index ->
+                    val item = live.getMediaItemAt(index)
+                    val metadata = item.mediaMetadata
+                    SongItem(
+                        id = item.mediaId,
+                        title = metadata.title?.toString().orEmpty(),
+                        subtitle = metadata.artist?.toString().orEmpty(),
+                    )
+                }
+                val seed = queuedItems.firstOrNull { it.id == currentId }
                 var additions: List<SongItem> = emptyList()
                 // Genre/mood station first: the next songs stay in the same genre.
                 val loader = stationLoader
@@ -135,7 +145,14 @@ class PlayerConnection {
                         stationItems = runCatching { loader() }.getOrDefault(emptyList())
                             .filter { it.isPlayable }
                     }
-                    additions = stationItems.filter { queued.add(it.id) }.take(RADIO_BATCH)
+                    additions = pickRadioAdditions(
+                        seed = seed,
+                        queued = queuedItems,
+                        candidates = stationItems,
+                        limit = RADIO_BATCH,
+                        sameArtistFirst = 0,
+                        maxPerArtist = Int.MAX_VALUE,
+                    )
                 }
                 if (additions.isEmpty()) {
                     val radio = youTube.next(currentId)
@@ -143,9 +160,14 @@ class PlayerConnection {
                     val ordered = radioRanker
                         ?.let { ranker -> runCatching { ranker(radio.items) }.getOrDefault(radio.items) }
                         ?: radio.items
-                    additions = ordered
-                        .filter { it.isPlayable && queued.add(it.id) }
-                        .take(RADIO_BATCH)
+                    // Spotify-style autoplay: the same singer first, then related artists; never a
+                    // cover, karaoke or sped-up copy of a queued song.
+                    additions = pickRadioAdditions(
+                        seed = seed,
+                        queued = queuedItems,
+                        candidates = ordered,
+                        limit = RADIO_BATCH,
+                    )
                 }
                 if (additions.isNotEmpty()) {
                     android.util.Log.i("PlayerConnection", "Radio: appending ${additions.size} tracks for $currentId")

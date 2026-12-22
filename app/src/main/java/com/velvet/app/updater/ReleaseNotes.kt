@@ -16,6 +16,18 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.9.3",
+            title = "Your song stays your song",
+            items = listOf(
+                "Autoplay no longer plays the same song by another singer. After a song, " +
+                    "you hear more from the same artist first, then related artists.",
+                "Covers, karaoke, sped-up and slowed versions no longer enter autoplay or your " +
+                    "For you mix.",
+                "Security: other apps can no longer control playback, and the updater " +
+                    "downloads only from the Velvet GitHub release page over HTTPS.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.9.2",
             title = "Music plays again, no video, Home is now Velvet",
             items = listOf(

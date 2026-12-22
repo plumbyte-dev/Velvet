@@ -1,7 +1,9 @@
 package com.velvet.app.data
 
 import com.velvet.core.SongItem
+import com.velvet.core.isReworkTitle
 import com.velvet.core.rankNormalize
+import com.velvet.core.songTitleKey
 import com.velvet.core.weightedSampleWithoutReplacement
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -44,10 +46,15 @@ class RecommendationRanker(
         if (limit <= 0) return emptyList()
         val eligible = candidates
             .filter { it.song.id.isNotBlank() && it.song.isPlayable }
+            // Autoplay never promotes a rework (karaoke, sped up, slowed, cover ...) unless the
+            // user already knows it: a studio song must be followed by another studio track.
+            .filter { it.source == CandidateSource.FAMILIAR || !isReworkTitle(it.song.title) }
             .filter { it.song.id !in profile.recentSongIds }
             .filter { it.song.id !in profile.dislikedSongIds }
             .filter { it.song.id !in profile.skipHeavySongIds }
             .distinctBy { it.song.id }
+            // Same song once: a cover/re-upload by another singer never joins the same shelf.
+            .distinctBy { songTitleKey(it.song.title).ifBlank { it.song.id } }
         if (eligible.isEmpty()) return emptyList()
 
         val scored = eligible.map { it to score(it) }
@@ -82,6 +89,7 @@ class RecommendationRanker(
     fun rankRadio(candidates: List<SongItem>, limit: Int): List<SongItem> {
         val eligible = candidates
             .filter { it.id.isNotBlank() && it.isPlayable }
+            .filter { !isReworkTitle(it.title) }
             .filter { it.id !in profile.dislikedSongIds }
             .distinctBy { it.id }
         val pool = eligible.map {

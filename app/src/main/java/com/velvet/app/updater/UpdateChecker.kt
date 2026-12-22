@@ -25,6 +25,15 @@ object UpdateChecker {
     const val REPO_OWNER = "plumbyte-dev"
     const val REPO_NAME = "Velvet"
     private const val API_URL = "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    private const val TRUSTED_DOWNLOAD_PREFIX = "https://github.com/$REPO_OWNER/$REPO_NAME/"
+
+    /**
+     * The updater only accepts an APK served over HTTPS by the Velvet GitHub repo.
+     * A release entry that points anywhere else (another host, plain http) is ignored,
+     * so a tampered release field can never send the download to a stranger's server.
+     */
+    fun isTrustedApkUrl(url: String): Boolean =
+        url.startsWith(TRUSTED_DOWNLOAD_PREFIX) && url.endsWith(".apk", ignoreCase = true)
 
     /** The newest release when it is newer than [currentVersion], else null. Blocking: call on IO. */
     fun check(currentVersion: String = BuildConfig.VERSION_NAME): UpdateInfo? {
@@ -56,7 +65,7 @@ object UpdateChecker {
             val name = asset.optString("name")
             if (!name.endsWith(".apk", ignoreCase = true)) continue
             val url = asset.optString("browser_download_url")
-            if (url.isBlank()) continue
+            if (url.isBlank() || !isTrustedApkUrl(url)) continue
             // Prefer the canonical Velvet-*.apk over any other APK asset.
             if (apkUrl == null || name.startsWith("Velvet-", ignoreCase = true)) {
                 apkUrl = url

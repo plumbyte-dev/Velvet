@@ -117,6 +117,7 @@ import com.velvet.core.CategoryItem
 import com.velvet.core.ItemKind
 import com.velvet.core.SongItem
 import com.velvet.core.classifiedKind
+import com.velvet.core.withoutOtherArtistCopiesOf
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -491,7 +492,11 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
     fun playItems(items: List<SongItem>, index: Int, label: String? = null) {
         val tapped = items.getOrNull(index)
         if (tapped?.isPlayable == true) {
-            connection.playItems(items, index, label = label)
+            // The song the user chose is never followed by another singer's version of it
+            // (search rows and home mixes sometimes list a cover right after the original).
+            val queue = items.withoutOtherArtistCopiesOf(tapped)
+            val start = queue.indexOfFirst { it.id == tapped.id }.coerceAtLeast(0)
+            connection.playItems(queue, start, label = label)
         } else {
             showMessage("Album and playlist pages are coming in the next phase.")
         }

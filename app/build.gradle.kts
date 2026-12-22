@@ -24,9 +24,10 @@ android {
         applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
-        // 1.9.2: back on the 1.9.0 look, no video in Now Playing, Home named Velvet, playback fixed.
-        versionCode = 15
-        versionName = "1.9.2"
+        // 1.9.3: autoplay never repeats a song by another singer, reworks stay out of autoplay,
+        // playback service accepts only trusted controllers, updater accepts only Velvet's GitHub HTTPS URL.
+        versionCode = 16
+        versionName = "1.9.3"
     }
 
     signingConfigs {

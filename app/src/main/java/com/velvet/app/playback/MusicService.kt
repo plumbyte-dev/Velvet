@@ -140,8 +140,14 @@ class MusicService : MediaLibraryService() {
             override fun onConnect(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
-            ): MediaSession.ConnectionResult =
-                MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            ): MediaSession.ConnectionResult {
+                // The service is exported so the system (notification, lock screen, Android Auto,
+                // Assistant) and Velvet itself can reach it. Every other installed app is
+                // rejected here, so no third-party app can play, pause, skip or change likes.
+                if (!controller.isTrusted && controller.packageName != packageName) {
+                    return MediaSession.ConnectionResult.reject()
+                }
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(
                         MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                             .buildUpon()
@@ -149,6 +155,7 @@ class MusicService : MediaLibraryService() {
                             .build()
                     )
                     .build()
+            }
 
             /** Notification heart tap: toggle the like for the track being played. */
             override fun onCustomCommand(

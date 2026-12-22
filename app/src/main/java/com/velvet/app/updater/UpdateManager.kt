@@ -43,6 +43,9 @@ class UpdateManager(private val context: Context) {
                 onProgress(cached.length(), cached.length())
                 return@withContext cached
             }
+            if (!UpdateChecker.isTrustedApkUrl(info.apkUrl)) {
+                error("Update download blocked: untrusted address.")
+            }
             val target = cachedApk(info.versionName)
             val partial = File(target.parentFile, target.name + ".part")
             var attempt = 0
