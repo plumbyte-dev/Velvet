@@ -1,5 +1,9 @@
 package com.velvet.app.ui.library
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
 import com.velvet.app.ui.components.DownloadIcon
 import com.velvet.app.ui.components.DragHandleIcon
 import com.velvet.app.ui.components.MusicNoteIcon
@@ -66,6 +71,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.velvet.app.data.AppContainer
+import com.velvet.app.data.PlaylistShare
 import com.velvet.app.data.toSongItem
 import com.velvet.app.ui.components.ArtworkImage
 import com.velvet.app.ui.components.CollapsingTopBar
@@ -102,6 +108,7 @@ fun PlaylistDetailScreen(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val itemHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
     val collapseAt = with(LocalDensity.current) { 220.dp.roundToPx() }
     val collapsed by remember {
         derivedStateOf {
@@ -310,6 +317,26 @@ fun PlaylistDetailScreen(
                 hasSongs = state.songs.isNotEmpty(),
                 onEdit = { showMenu = false; showRename = true },
                 onAddSongs = { showMenu = false; onFindSongs() },
+                onShare = {
+                    showMenu = false
+                    val playlistName = state.playlist?.name ?: "Playlist"
+                    val link = PlaylistShare.encode(playlistName, state.songs)
+                    runCatching {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Velvet playlist", link))
+                    }
+                    onShowMessage("Playlist link copied. Paste it in Import playlist on another phone.")
+                    runCatching {
+                        context.startActivity(
+                            Intent.createChooser(
+                                Intent(Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(Intent.EXTRA_SUBJECT, "Velvet playlist: $playlistName")
+                                    .putExtra(Intent.EXTRA_TEXT, link),
+                                "Share playlist",
+                            )
+                        )
+                    }
+                },
                 onDownload = { showMenu = false; viewModel.downloadAll() },
                 onDelete = { showMenu = false; confirmDelete = true },
             )
@@ -408,6 +435,7 @@ private fun PlaylistActionsSheet(
     hasSongs: Boolean,
     onEdit: () -> Unit,
     onAddSongs: () -> Unit,
+    onShare: () -> Unit,
     onDownload: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -432,6 +460,7 @@ private fun PlaylistActionsSheet(
         Spacer(Modifier.height(12.dp))
         SheetAction(Icons.Filled.Edit, "Edit playlist", onClick = onEdit)
         SheetAction(Icons.Filled.Add, "Add songs", onClick = onAddSongs)
+        SheetAction(Icons.Filled.Share, "Share playlist link", enabled = hasSongs, onClick = onShare)
         SheetAction(DownloadIcon, "Download playlist", enabled = hasSongs, onClick = onDownload)
         SheetAction(
             Icons.Filled.Delete,

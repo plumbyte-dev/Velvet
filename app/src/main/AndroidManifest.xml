@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- In-app updates: hand the downloaded release APK to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -44,7 +47,12 @@
             </intent-filter>
         </service>
 
-        <!-- In-app updater: shares the downloaded APK with the system installer. -->
+        <!-- In-app updater: receives the PackageInstaller result and opens the install dialog. -->
+        <receiver
+            android:name=".updater.UpdateInstallReceiver"
+            android:exported="false" />
+
+        <!-- Legacy FileProvider kept for compatibility; updates now use PackageInstaller. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

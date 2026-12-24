@@ -16,6 +16,18 @@ object ReleaseNotes {
 
     val entries: List<ReleaseNote> = listOf(
         ReleaseNote(
+            version = "1.9.4",
+            title = "Updates install in the app, playlists share by link",
+            items = listOf(
+                "Playlists now have Share playlist link: copy the link and paste it in Import " +
+                    "playlist on another phone. Every song and artist comes across.",
+                "App updates now install inside Velvet with the system installer. Your downloaded " +
+                    "music and favourite tracks stay after an update.",
+                "Fixed songs on an artist page sometimes not playing until the app was restarted.",
+                "Fixed lock screen controls losing the music when you change song.",
+            ),
+        ),
+        ReleaseNote(
             version = "1.9.3",
             title = "Your song stays your song",
             items = listOf(

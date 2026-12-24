@@ -24,10 +24,10 @@ android {
         applicationId = "com.velvet.app"
         minSdk = 26
         targetSdk = 35
-        // 1.9.3: autoplay never repeats a song by another singer, reworks stay out of autoplay,
-        // playback service accepts only trusted controllers, updater accepts only Velvet's GitHub HTTPS URL.
-        versionCode = 16
-        versionName = "1.9.3"
+        // 1.9.4: player reconnects and keeps early taps, lock screen controllers allowed,
+        // Velvet playlist share links, in-app PackageInstaller updates that keep user data.
+        versionCode = 17
+        versionName = "1.9.4"
     }
 
     signingConfigs {

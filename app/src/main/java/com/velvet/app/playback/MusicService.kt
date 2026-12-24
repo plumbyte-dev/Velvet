@@ -119,6 +119,9 @@ class MusicService : MediaLibraryService() {
         val exoPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(ProgressiveMediaSource.Factory(cacheDataSourceFactory))
             .setRenderersFactory(renderersFactory)
+            // Keep the CPU and Wi-Fi awake while playing, so music and song changes
+            // keep working when the phone is locked and the screen is off.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exoPlayer.setAudioAttributes(
             AudioAttributes.Builder()
@@ -144,7 +147,7 @@ class MusicService : MediaLibraryService() {
                 // The service is exported so the system (notification, lock screen, Android Auto,
                 // Assistant) and Velvet itself can reach it. Every other installed app is
                 // rejected here, so no third-party app can play, pause, skip or change likes.
-                if (!controller.isTrusted && controller.packageName != packageName) {
+                if (!isAllowedController(controller)) {
                     return MediaSession.ConnectionResult.reject()
                 }
                 return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -185,6 +188,25 @@ class MusicService : MediaLibraryService() {
                     withContext(Dispatchers.Main) { updateLikeButton() }
                 }
         }
+    }
+
+    /**
+     * Trusted controllers (system, notification listeners, Velvet itself) and system media
+     * controllers (lock screen / System UI, including legacy platform controllers) may control
+     * playback. Other installed third-party apps are rejected.
+     */
+    private fun isAllowedController(controller: MediaSession.ControllerInfo): Boolean {
+        if (controller.isTrusted) return true
+        val pkg = controller.packageName
+        if (pkg == packageName) return true
+        if (pkg == LEGACY_MEDIA_CONTROLLER || pkg == SYSTEM_UI_PACKAGE) return true
+        if (controller.uid == android.os.Process.SYSTEM_UID || controller.uid == 1000) return true
+        return runCatching {
+            val info = packageManager.getApplicationInfo(pkg, 0)
+            val systemFlags = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+            (info.flags and systemFlags) != 0
+        }.getOrDefault(false)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? = session
@@ -423,5 +445,9 @@ class MusicService : MediaLibraryService() {
 
         /** Action of the custom session command used by the notification heart button. */
         const val ACTION_LIKE = "com.velvet.app.action.LIKE"
+
+        /** Package name Media3 reports for legacy platform media controllers. */
+        private const val LEGACY_MEDIA_CONTROLLER = "android.media.session.MediaController"
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
     }
 }

@@ -257,7 +257,7 @@ fun LibraryScreen(
             LibraryActionRow(
                 icon = Icons.Filled.Add,
                 title = "Import playlist",
-                subtitle = "From Spotify, Deezer or YouTube Music",
+                subtitle = "From Spotify, Deezer, YouTube Music or Velvet",
                 onClick = { showImport = true },
             )
         }
@@ -572,7 +572,7 @@ private fun ImportDialog(viewModel: LibraryViewModel, onDismiss: () -> Unit) {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Paste a public playlist link from Spotify, Deezer or YouTube Music. Each track is matched on YouTube Music.",
+                    text = "Paste a public playlist link from Spotify, Deezer or YouTube Music, or a Velvet playlist link from another phone. Other links are matched on YouTube Music; Velvet links keep every song and artist exactly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

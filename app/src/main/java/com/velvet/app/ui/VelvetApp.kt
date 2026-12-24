@@ -800,8 +800,9 @@ fun VelvetApp(container: AppContainer, connection: PlayerConnection, connectivit
                             onPlayItems = { items, index ->
                                 val tapped = items.getOrNull(index)
                                 if (tapped?.isPlayable == true) {
-                                    connection.playItems(items, index, label = seed.title)
-                                    showPlayer = true
+                                    playAndOpen(items, index, seed.title)
+                                } else {
+                                    showFloater("This song can't be played.", isError = true)
                                 }
                             },
                             onPlayNext = { song ->

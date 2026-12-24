@@ -61,6 +61,37 @@ class PlayerConnection {
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
 
+    /** App context kept for automatic reconnect and delayed play requests. */
+    private var appContext: Context? = null
+    private var connecting = false
+    private var reconnectAttempts = 0
+    private var reconnectRunnable: Runnable? = null
+
+    /** A play request that arrived before the media controller was connected. */
+    private data class PendingPlay(
+        val items: List<SongItem>,
+        val startIndex: Int,
+        val startShuffled: Boolean,
+        val label: String?,
+        val station: (suspend () -> List<SongItem>)?,
+    )
+    private var pendingPlay: PendingPlay? = null
+
+    /** MediaController disconnects (service stopped or restarted): reconnect, do not go dead. */
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (released) return
+            if (this@PlayerConnection.controller !== controller) return
+            val future = controllerFuture
+            this@PlayerConnection.controller = null
+            controllerFuture = null
+            connecting = false
+            syncForNoController()
+            runCatching { future?.let { MediaController.releaseFuture(it) } }
+            scheduleReconnect()
+        }
+    }
+
     /** QA-05: invoked on every explicit play; the activity asks for the
      *  notification permission only here (first play), never at cold start. */
     var onFirstPlayRequest: (() -> Unit)? = null
@@ -367,26 +398,79 @@ class PlayerConnection {
 
     /** Connect once (idempotent). Safe to call from Activity.onCreate. */
     fun connect(context: Context) {
-        if (controllerFuture != null) return
+        appContext = context.applicationContext
+        if (controller?.isConnected == true) return
+        if (connecting || controllerFuture != null) return
         released = false
+        connectInternal()
+    }
+
+    /** Open a fresh MediaController connection. */
+    private fun connectInternal() {
+        if (released) return
+        val context = appContext ?: return
+        if (connecting || controller != null) return
+        connecting = true
         val token = SessionToken(context, ComponentName(context, MusicService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future = MediaController.Builder(context, token)
+            .setListener(controllerListener)
+            .buildAsync()
         controllerFuture = future
         val mainExecutor = Executor { command -> Handler(Looper.getMainLooper()).post(command) }
         future.addListener({
+            connecting = false
             if (released) return@addListener
             val connected = try {
                 future.get()
             } catch (e: Exception) {
                 // Future was cancelled by release() during a fast activity destroy: ignore, do not crash.
-                if (!released) android.util.Log.w("PlayerConnection", "Connect failed: ${e.message}")
+                if (!released) {
+                    android.util.Log.w("PlayerConnection", "Connect failed: ${e.message}")
+                    if (controllerFuture === future) controllerFuture = null
+                    scheduleReconnect()
+                }
                 return@addListener
             }
+            if (released) {
+                runCatching { MediaController.releaseFuture(future) }
+                return@addListener
+            }
+            if (controllerFuture !== future) return@addListener
+            reconnectAttempts = 0
             controller = connected.also {
                 it.addListener(listener)
                 syncFrom(it)
             }
+            val pending = pendingPlay
+            pendingPlay = null
+            if (pending != null && connected.isConnected) {
+                startPlay(connected, pending)
+            }
         }, mainExecutor)
+    }
+
+    /** Retry the connection with a short backoff instead of staying dead until restart. */
+    private fun scheduleReconnect() {
+        if (released || reconnectRunnable != null) return
+        val delayMs = minOf(5_000L, 300L shl reconnectAttempts.coerceAtMost(4))
+        reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(5)
+        val runnable = Runnable {
+            reconnectRunnable = null
+            if (!released && controller?.isConnected != true) connectInternal()
+        }
+        reconnectRunnable = runnable
+        Handler(Looper.getMainLooper()).postDelayed(runnable, delayMs)
+    }
+
+    /** Clear playback state shown in the UI while the controller is disconnected. */
+    private fun syncForNoController() {
+        hasQueue = false
+        isPlaying = false
+        queueItems = emptyList()
+        currentIndex = -1
+        currentTitle = ""
+        currentArtist = ""
+        currentArtworkUrl = null
     }
 
     /** Cached artist for [songId] fetched earlier at playback time, if any (QA-14). */
@@ -423,6 +507,10 @@ class PlayerConnection {
     fun release() {
         released = true
         scope.cancel()
+        reconnectRunnable?.let { Handler(Looper.getMainLooper()).removeCallbacks(it) }
+        reconnectRunnable = null
+        pendingPlay = null
+        connecting = false
         controller?.removeListener(listener)
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
@@ -442,27 +530,47 @@ class PlayerConnection {
         label: String? = null,
         station: (suspend () -> List<SongItem>)? = null,
     ) {
-        val c = controller ?: return
+        val playable = items.filter { it.isPlayable }
+        val tapped = items.getOrNull(startIndex) ?: return
+        val adjustedIndex = playable.indexOfFirst { it.id == tapped.id }
+        if (adjustedIndex < 0) return
+        val request = PendingPlay(playable, adjustedIndex, startShuffled, label, station)
+        val c = controller
+        if (c != null && c.isConnected) {
+            startPlay(c, request)
+            return
+        }
+        // The media service is still connecting (or reconnecting): keep the tap and run
+        // it the moment the controller is ready, instead of silently dropping it.
+        pendingPlay = request
+        if (c != null) {
+            controller = null
+            controllerFuture?.let { runCatching { MediaController.releaseFuture(it) } }
+            controllerFuture = null
+            connecting = false
+        }
+        appContext?.let { connect(it) } ?: scheduleReconnect()
+    }
+
+    /** Replace the queue with [request] and start playing it. */
+    private fun startPlay(c: MediaController, request: PendingPlay) {
         android.util.Log.i(
             "PlayerConnection",
-            "playItems count=${items.size} start=$startIndex shuffled=$startShuffled label=$label from=" +
+            "playItems count=${request.items.size} start=${request.startIndex} " +
+                "shuffled=${request.startShuffled} label=${request.label} from=" +
                 Throwable().stackTrace.drop(1).take(4).joinToString(" <- ") { "${it.className.substringAfterLast('.')}.${it.methodName}" },
         )
-        queueLabel = label
+        queueLabel = request.label
         playbackError = null
         errorRetriedForCurrentItem = false
         consecutiveErrorSkips = 0
         endRecoveryAttempted = false
         // A new queue starts its own autoplay: forget the old song's radio/station state.
         radioFetchedFor = null
-        stationLoader = station
+        stationLoader = request.station
         stationItems = emptyList()
-        val playable = items.filter { it.isPlayable }
-        val tapped = items.getOrNull(startIndex) ?: return
-        val adjustedIndex = playable.indexOfFirst { it.id == tapped.id }
-        if (adjustedIndex < 0) return
-        c.setMediaItems(playable.map { it.toMediaItem() }, adjustedIndex, 0)
-        c.setShuffleModeEnabled(startShuffled)
+        c.setMediaItems(request.items.map { it.toMediaItem() }, request.startIndex, 0)
+        c.setShuffleModeEnabled(request.startShuffled)
         onFirstPlayRequest?.invoke()
         c.prepare()
         c.play()

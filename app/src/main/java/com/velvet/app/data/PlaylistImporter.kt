@@ -46,6 +46,7 @@ class PlaylistImporter(private val youTube: YouTube) {
      */
     suspend fun fetch(link: String): ImportedPlaylist {
         val trimmed = link.trim()
+        fetchVelvet(trimmed)?.let { return it }
         var service = detectService(trimmed)
         var url = trimmed
         if (service == null && trimmed.startsWith("http", ignoreCase = true)) {
@@ -58,7 +59,7 @@ class PlaylistImporter(private val youTube: YouTube) {
             ImportService.SPOTIFY -> fetchSpotify(playlistId(url, SPOTIFY_LINK))
             ImportService.YOUTUBE_MUSIC -> fetchYouTubeMusic(playlistId(url, YOUTUBE_LINK))
             null -> throw IllegalArgumentException(
-                "Paste a Spotify, Deezer or YouTube Music playlist link."
+                "Paste a Spotify, Deezer, YouTube Music or Velvet playlist link."
             )
         }
         val distinct = playlist.tracks.distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
@@ -139,6 +140,36 @@ class PlaylistImporter(private val youTube: YouTube) {
         return eligible.map { it to scoreCandidate(it, target, "") }
             .filter { it.second > 0 }
             .maxByOrNull { it.second }
+    }
+
+    /**
+     * A playlist shared from another Velvet app: every track already has its exact song id,
+     * title and artist, so no YouTube Music search is needed and every track is kept.
+     */
+    private fun fetchVelvet(link: String): ImportedPlaylist? {
+        val shared = PlaylistShare.decode(link) ?: return null
+        if (shared.songs.isEmpty()) {
+            throw IllegalStateException("That Velvet playlist has no tracks.")
+        }
+        val tracks = shared.songs.map { song ->
+            ImportedTrack(
+                title = song.title,
+                artist = song.artistName,
+                matched = SongItem(
+                    id = song.songId,
+                    title = song.title,
+                    subtitle = song.artistName,
+                    thumbnailUrl = song.thumbnailUrl,
+                    durationMs = song.durationMs,
+                    kind = ItemKind.SONG,
+                ),
+            )
+        }
+        return ImportedPlaylist(
+            name = shared.name,
+            tracks = tracks,
+            originalCount = tracks.size,
+        )
     }
 
     private suspend fun fetchDeezer(id: String): ImportedPlaylist {
